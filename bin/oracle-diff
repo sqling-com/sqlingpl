@@ -1,0 +1,342 @@
+#!/usr/bin/env python3
+"""Run the same SQL and PL/SQL on Oracle and on sqlingpl, and report where they disagree.
+
+    bin/oracle-diff                       # every case in tests/oracle_diff
+    bin/oracle-diff -k to_char            # cases whose name contains "to_char"
+    bin/oracle-diff --show                # print both outputs for each difference
+    bin/oracle-diff --json out.json
+
+Needs the local Oracle (see memory: oracle-local-docker): user ODIFF/ODIFF on
+127.0.0.1:1521/FREEPDB1, cleared of its objects before every case.  Each case runs
+on a fresh in-memory sqlingpl interpreter.
+
+Case files in tests/oracle_diff/:
+  *.expr   one per line:  name | expression        -> DBMS_OUTPUT.PUT_LINE(expression)
+  *.query  one per line:  name | SELECT ...        -> each row, columns joined by '|'
+  *.sql    cases separated by "--- name" lines: SQL statements ending in ';' and
+           PL/SQL blocks ending in a '/' line, printing with DBMS_OUTPUT
+A case matches when the printed lines are equal and, if it failed, it failed with the
+same ORA- code on both.  Both sessions start with NLS_DATE_FORMAT 'YYYY-MM-DD' (sqlingpl's
+default, a deliberate choice) and NLS_NUMERIC_CHARACTERS '.,'.
+"""
+import argparse
+import glob
+import json
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+CASES = os.path.join(ROOT, "tests", "oracle_diff")
+SESSION = ["ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY-MM-DD'",
+           "ALTER SESSION SET NLS_NUMERIC_CHARACTERS = '.,'"]
+
+
+def load_cases(pattern=None):
+    cases = []
+    for path in sorted(glob.glob(os.path.join(CASES, "*"))):
+        kind = os.path.splitext(path)[1]
+        text = open(path, encoding="utf-8").read()
+        area = os.path.splitext(os.path.basename(path))[0]
+        if kind in (".expr", ".query"):
+            for line in text.splitlines():
+                if not line.strip() or line.lstrip().startswith("#"):
+                    continue
+                name, _, body = line.partition("|")
+                body = body.strip()
+                if kind == ".expr":
+                    script = "BEGIN DBMS_OUTPUT.PUT_LINE(%s); END;\n/" % body
+                else:
+                    script = _query_block(body)
+                cases.append(("%s.%s" % (area, name.strip()), script))
+        elif kind == ".sql":
+            for m in re.finditer(r"(?ms)^--- *(\S+)[^\n]*\n(.*?)(?=^--- |\Z)", text):
+                cases.append(("%s.%s" % (area, m.group(1)), m.group(2).strip() + "\n"))
+    if pattern:
+        cases = [c for c in cases if pattern.lower() in c[0].lower()]
+    return cases
+
+
+def _query_block(select):
+    """A query case: its rows are printed, columns joined by '|'."""
+    return "-- query\n%s;\n" % select.rstrip().rstrip(";")
+
+
+def statements(script):
+    """Split a case into (kind, text): 'plsql' blocks ending in '/', 'sql' ending in ';'."""
+    out, buf, plsql = [], [], False
+    for line in script.splitlines():
+        s = line.strip()
+        if not plsql and not buf and (not s or s.startswith("--")):
+            if s.startswith("-- query"):
+                out.append(("marker", "query"))
+            continue
+        if not buf and re.match(r"(?i)(CREATE\s+(OR\s+REPLACE\s+)?(PACKAGE|PROCEDURE|FUNCTION|TRIGGER|TYPE)|DECLARE|BEGIN)\b", s):
+            plsql = True
+        if plsql:
+            if s == "/":
+                out.append(("plsql", "\n".join(buf)))
+                buf, plsql = [], False
+            else:
+                buf.append(line)
+            continue
+        buf.append(line)
+        if s.endswith(";"):
+            out.append(("sql", "\n".join(buf).rstrip().rstrip(";")))
+            buf = []
+    if buf:
+        out.append(("plsql" if plsql else "sql", "\n".join(buf).rstrip().rstrip(";")))
+    return out
+
+
+def _ora(text):
+    m = re.search(r"\b(ORA|PLS)-(\d{5})", str(text))
+    return "%s-%s" % (m.group(1), m.group(2)) if m else "ERROR"
+
+
+# -- Oracle -----------------------------------------------------------------------------
+class OracleSide:
+    def __init__(self):
+        import oracledb
+        self.db = oracledb
+        self.con = oracledb.connect(user="odiff", password="odiff", dsn="127.0.0.1:1521/FREEPDB1")
+        self.cur = self.con.cursor()
+
+    def reset(self):
+        self.con.rollback()
+        self.cur.execute("""BEGIN
+          FOR o IN (SELECT object_name, object_type FROM user_objects
+                     WHERE object_type IN ('TABLE','VIEW','SEQUENCE','PACKAGE','PROCEDURE','FUNCTION','TYPE','SYNONYM','TRIGGER')
+                     ORDER BY DECODE(object_type,'TRIGGER',0,'VIEW',1,'SYNONYM',2,'PACKAGE',3,'PROCEDURE',4,'FUNCTION',5,'TABLE',6,'SEQUENCE',7,'TYPE',8)) LOOP
+            BEGIN
+              EXECUTE IMMEDIATE 'DROP ' || o.object_type || ' "' || o.object_name || '"' ||
+                CASE o.object_type WHEN 'TABLE' THEN ' CASCADE CONSTRAINTS PURGE' WHEN 'TYPE' THEN ' FORCE' END;
+            EXCEPTION WHEN OTHERS THEN NULL; END;
+          END LOOP;
+        END;""")
+        for s in SESSION:
+            self.cur.execute(s)
+        self.cur.callproc("dbms_output.enable", [None])
+
+    def _implicit(self):
+        """DBMS_SQL.RETURN_RESULT's cursors; the driver raises for a statement
+        that is not an anonymous block (a CREATE), where there can be none."""
+        try:
+            return self.cur.getimplicitresults()
+        except self.db.InterfaceError:
+            return []
+
+    def _drain(self, lines):
+        line, status = self.cur.var(str), self.cur.var(int)
+        while True:
+            self.cur.callproc("dbms_output.get_line", (line, status))
+            if status.getvalue() != 0:
+                break
+            lines.append(line.getvalue() or "")
+
+    def run(self, script):
+        self.reset()
+        lines, query = [], False
+        try:
+            for kind, text in statements(script):
+                if kind == "marker":
+                    query = True
+                    continue
+                if query and kind == "sql":
+                    self.cur.execute(text)
+                    for row in self.cur.fetchall():
+                        lines.append("|".join(_fmt(v) for v in row))
+                    continue
+                self.cur.execute(text)
+                implicit = self._implicit() if kind == "plsql" else []
+                if kind == "plsql":
+                    # A CREATE that compiled with errors does not raise here: ask for them.
+                    head = re.match(r"(?i)CREATE\s+(?:OR\s+REPLACE\s+)?(PACKAGE BODY|PACKAGE|PROCEDURE|FUNCTION|TRIGGER|TYPE)\s+(\w+)", text)
+                    if head:
+                        self.cur.execute("SELECT text FROM user_errors WHERE name = :n AND attribute = 'ERROR' ORDER BY sequence",
+                                         n=head.group(2).upper())
+                        errs = self.cur.fetchall()
+                        if errs:
+                            raise RuntimeError(errs[0][0])
+                self._drain(lines)
+                # DBMS_SQL.RETURN_RESULT's result sets, after the block's own output
+                for number, result in enumerate(implicit, 1):
+                    lines.append("ResultSet #%d" % number)
+                    lines += ["|".join(_fmt(v) for v in row) for row in result.fetchall()]
+            self.con.commit()
+            return lines, None
+        except Exception as exc:
+            self._drain(lines)
+            return lines, _ora(exc)
+
+
+def _fmt(v):
+    import datetime
+    if v is None:
+        return ""
+    if isinstance(v, datetime.datetime):
+        return v.strftime("%Y-%m-%d") if (v.hour, v.minute, v.second) == (0, 0, 0) else v.strftime("%Y-%m-%d %H:%M:%S")
+    import decimal
+    if isinstance(v, (float, decimal.Decimal)):
+        d = decimal.Decimal(str(v))
+        if d == d.to_integral_value():
+            return str(int(d))
+        return format(d.normalize(), "f")
+    return str(v)
+
+
+# -- sqlingpl ---------------------------------------------------------------------------
+PG_URL = os.environ.get("SQLINGPL_PG_URL", "postgresql://postgres:pg@127.0.0.1:55432/sqlingpl_test")
+MARIADB_URL = os.environ.get("SQLINGPL_MARIADB_URL", "mariadb://sqling:sqling@127.0.0.1:3306")
+
+
+class _Scratch:
+    """A database of its own for one case, on the engine asked for, dropped afterwards."""
+
+    def __init__(self, engine):
+        import uuid
+        self.engine, self.name = engine, "odiff_" + uuid.uuid4().hex[:10]
+
+    def __enter__(self):
+        from sqlingpl import Interpreter
+        if self.engine == "sqlite":
+            return Interpreter(database=":memory:", capture_output=True)
+        if self.engine == "duckdb":
+            return Interpreter(database=":memory:", db_engine="duckdb", capture_output=True)
+        if self.engine == "postgres":
+            import psycopg
+            with psycopg.connect(PG_URL, autocommit=True) as admin:
+                admin.execute('CREATE DATABASE "%s"' % self.name)
+            self.interp = Interpreter(database=PG_URL.rsplit("/", 1)[0] + "/" + self.name,
+                                      db_engine="postgres", capture_output=True)
+            return self.interp
+        if self.engine == "mariadb":
+            self.interp = Interpreter(database=MARIADB_URL.rstrip("/") + "/" + self.name,
+                                      db_engine="mariadb", capture_output=True)
+            return self.interp
+        raise SystemExit("unknown engine %s" % self.engine)
+
+    def __exit__(self, *exc):
+        try:
+            conn = getattr(getattr(getattr(self, "interp", None), "engine", None), "connection", None)
+            if conn is not None:
+                conn.close()
+        except Exception:
+            pass
+        if self.engine == "postgres":
+            import psycopg
+            with psycopg.connect(PG_URL, autocommit=True) as admin:
+                admin.execute('DROP DATABASE IF EXISTS "%s" WITH (FORCE)' % self.name)
+        elif self.engine == "mariadb":
+            import pymysql
+            from sqlingpl import mariadb
+            target = mariadb.parse_target(MARIADB_URL)
+            target.pop("database", None)
+            conn = pymysql.connect(autocommit=True, **target)
+            try:
+                for name in (self.name, mariadb.catalog_for(self.name)):
+                    conn.cursor().execute("DROP DATABASE IF EXISTS `%s`" % name)
+            finally:
+                conn.close()
+
+
+def sqlingpl_run(script, engine="sqlite"):
+    with _Scratch(engine) as interp:
+        return _run_in(interp, script)
+
+
+def _run_in(interp, script):
+    lines, query = [], False
+    results = []
+
+    def implicit(columns, rows):
+        results.append(["|".join(_fmt(v) for v in row) for row in rows])
+
+    interp.implicit_result_handler = implicit
+    try:
+        interp.run_source("SET SERVEROUTPUT ON\nSET FEEDBACK OFF\n")
+        interp.take_output()
+        for s in SESSION:
+            interp.run_source(s + ";\n")
+        interp.take_output()
+        for kind, text in statements(script):
+            if kind == "marker":
+                query = True
+                continue
+            if query and kind == "sql":
+                result = interp.engine.execute(*interp.engine.prepare(text, lambda n: (False, None)), fetch=True)
+                for row in result.rows:
+                    lines.append("|".join(_fmt(v) for v in row))
+                continue
+            interp.run_source(text + ("\n/\n" if kind == "plsql" else ";\n"))
+            lines += [l for l in _output(interp)]
+            for number, rows in enumerate(results, 1):
+                lines += ["ResultSet #%d" % number] + rows
+            results.clear()
+        return lines, None
+    except Exception as exc:
+        lines += _output(interp)
+        return lines, _ora(exc)
+
+
+def _output(interp):
+    out = []
+    for item in interp.take_output():
+        text = item if isinstance(item, str) else str(item)
+        for line in text.split("\n"):
+            # sqlingpl's own feedback lines are not DBMS_OUTPUT
+            if re.match(r"^(Table|View|Index|Sequence|Trigger|Package|Package body|Procedure|Function|Type|Synonym) \w+[^.]*\.$|"
+                        r"^\d+ rows? (created|updated|deleted|merged|selected)\.$|^(PACKAGE|PACKAGE BODY|PROCEDURE|FUNCTION|TRIGGER|TYPE) .*(compiled|recorded|created|dropped)\.?$|"
+                        r"^(Commit|Rollback) complete\.$|^Session altered\.$|^PL/SQL procedure successfully completed\.$|"
+                        # notes on what a server engine compiled natively: about the engine, not output
+                        r"^(PACKAGE BODY|PACKAGE|PROCEDURE|FUNCTION) \S+: \d+ of \d+ functions? callable from SQL|"
+                        r"^TRIGGER \S+ fires only for statements run through sqlingpl|"
+                        r"^FUNCTION \S+ works in PL/SQL but cannot be called from SQL on ", line):
+                continue
+            out.append(line)
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("-k", help="only cases whose name contains this")
+    ap.add_argument("--show", action="store_true", help="print both sides of each difference")
+    ap.add_argument("--engine", default="sqlite", choices=["sqlite", "postgres", "mariadb", "duckdb"],
+                    help="the engine sqlingpl runs on (default sqlite)")
+    ap.add_argument("--json", help="write every result here")
+    ap.add_argument("--record", action="store_true",
+                    help="save Oracle's answers to tests/oracle_diff/oracle_expected.json, which "
+                         "tests/test_oracle_diff.py checks sqlingpl against without Oracle")
+    args = ap.parse_args()
+    cases = load_cases(args.k)
+    oracle = OracleSide()
+    results, differ = [], 0
+    for name, script in cases:
+        o_lines, o_err = oracle.run(script)
+        s_lines, s_err = sqlingpl_run(script, args.engine)
+        same = o_lines == s_lines and o_err == s_err
+        results.append({"case": name, "same": same, "oracle": [o_lines, o_err], "sqlingpl": [s_lines, s_err]})
+        if not same:
+            differ += 1
+            print("DIFF %s" % name)
+            if args.show:
+                print("   oracle:   %s%s" % (o_lines, " " + o_err if o_err else ""))
+                print("   sqlingpl: %s%s" % (s_lines, " " + s_err if s_err else ""))
+    print("%d cases, %d differ" % (len(cases), differ), file=sys.stderr)
+    if args.json:
+        json.dump(results, open(args.json, "w"), indent=1)
+    if args.record and args.engine != "sqlite":
+        raise SystemExit("--record saves Oracle's answers; run it with the default engine")
+    if args.record:
+        path = os.path.join(CASES, "oracle_expected.json")
+        recorded = json.load(open(path)) if os.path.exists(path) and args.k else {}
+        recorded.update({r["case"]: r["oracle"] for r in results})
+        json.dump(dict(sorted(recorded.items())), open(path, "w"), indent=1)
+        print("recorded %d Oracle answers in %s" % (len(results), path), file=sys.stderr)
+    return 1 if differ else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

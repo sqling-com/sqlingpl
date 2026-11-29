@@ -1,0 +1,81 @@
+# Oracle SQL from 12c on (and a few 11g features the newer ones lean on), one probe per
+# feature: what the engine is missing shows up as a difference from Oracle 26ai.
+11g_pivot           | SELECT * FROM (SELECT d, v FROM (SELECT 'a' d, 1 v FROM dual UNION ALL SELECT 'b', 2 FROM dual UNION ALL SELECT 'a', 3 FROM dual)) PIVOT (SUM(v) FOR d IN ('a' AS a, 'b' AS b))
+11g_unpivot         | SELECT k, v FROM (SELECT 1 a, 2 b FROM dual) UNPIVOT (v FOR k IN (a AS 'A', b AS 'B')) ORDER BY k
+11g_recursive_with  | WITH r (n) AS (SELECT 1 FROM dual UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT n FROM r ORDER BY n
+11g_nth_value       | SELECT n, NTH_VALUE(n, 2) OVER (ORDER BY n ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM (SELECT level n FROM dual CONNECT BY level <= 3) ORDER BY n
+12c_fetch_first     | SELECT n FROM (SELECT level n FROM dual CONNECT BY level <= 10) ORDER BY n FETCH FIRST 3 ROWS ONLY
+12c_offset_fetch    | SELECT n FROM (SELECT level n FROM dual CONNECT BY level <= 10) ORDER BY n OFFSET 2 ROWS FETCH NEXT 2 ROWS ONLY
+12c_fetch_percent   | SELECT n FROM (SELECT level n FROM dual CONNECT BY level <= 10) ORDER BY n FETCH FIRST 30 PERCENT ROWS ONLY
+12c_fetch_ties      | SELECT v FROM (SELECT 1 v FROM dual UNION ALL SELECT 2 FROM dual UNION ALL SELECT 2 FROM dual UNION ALL SELECT 3 FROM dual) ORDER BY v FETCH FIRST 2 ROWS WITH TIES
+12c_lateral         | SELECT d.n, x.m FROM (SELECT level n FROM dual CONNECT BY level <= 2) d, LATERAL (SELECT d.n * 10 m FROM dual) x ORDER BY 1
+12c_cross_apply     | SELECT d.n, x.m FROM (SELECT level n FROM dual CONNECT BY level <= 2) d CROSS APPLY (SELECT d.n * 10 m FROM dual) x ORDER BY 1
+12c_outer_apply     | SELECT d.n, x.m FROM (SELECT level n FROM dual CONNECT BY level <= 2) d OUTER APPLY (SELECT 1 m FROM dual WHERE d.n = 1) x ORDER BY 1
+12c_match_recognize | SELECT * FROM (SELECT level id, CASE level WHEN 1 THEN 5 WHEN 2 THEN 6 WHEN 3 THEN 7 WHEN 4 THEN 3 ELSE 4 END v FROM dual CONNECT BY level <= 5) MATCH_RECOGNIZE (ORDER BY id MEASURES FIRST(v) AS start_v, LAST(v) AS end_v ONE ROW PER MATCH PATTERN (UP+) DEFINE UP AS v > PREV(v)) ORDER BY 1
+12c_json_value      | SELECT JSON_VALUE('{"a":{"b":5}}', '$.a.b') FROM dual
+12c_json_query      | SELECT JSON_QUERY('{"a":[1,2]}', '$.a') FROM dual
+12c_json_exists     | SELECT CASE WHEN JSON_EXISTS('{"a":1}', '$.a') THEN 'y' ELSE 'n' END FROM dual
+12c_is_json         | SELECT CASE WHEN '{"a":1}' IS JSON THEN 'y' ELSE 'n' END, CASE WHEN 'x' IS NOT JSON THEN 'y' ELSE 'n' END FROM dual
+12c_json_table      | SELECT j.id, j.nm FROM JSON_TABLE('[{"id":1,"nm":"a"},{"id":2,"nm":"b"}]', '$[*]' COLUMNS (id NUMBER PATH '$.id', nm VARCHAR2(5) PATH '$.nm')) j ORDER BY 1
+12c_json_table_nested | SELECT j.id, j.t FROM JSON_TABLE('[{"id":1,"tags":["x","y"]}]', '$[*]' COLUMNS (id NUMBER PATH '$.id', NESTED PATH '$.tags[*]' COLUMNS (t VARCHAR2(5) PATH '$'))) j ORDER BY 2
+12c_approx_count_distinct | SELECT APPROX_COUNT_DISTINCT(MOD(level, 7)) FROM dual CONNECT BY level <= 100
+12c_standard_hash   | SELECT RAWTOHEX(STANDARD_HASH('abc', 'SHA256')) FROM dual
+12c_standard_hash_md5 | SELECT RAWTOHEX(STANDARD_HASH('abc', 'MD5')) FROM dual
+122_listagg_overflow | SELECT LISTAGG(x, ',' ON OVERFLOW TRUNCATE '...' WITH COUNT) WITHIN GROUP (ORDER BY x) FROM (SELECT 'b' x FROM dual UNION ALL SELECT 'a' FROM dual)
+122_validate_conversion | SELECT VALIDATE_CONVERSION('12x' AS NUMBER), VALIDATE_CONVERSION('12' AS NUMBER), VALIDATE_CONVERSION('2024-02-30' AS DATE, 'YYYY-MM-DD') FROM dual
+122_json_object     | SELECT JSON_OBJECT('a' VALUE 1, 'b' VALUE 'x') FROM dual
+122_json_object_absent | SELECT JSON_OBJECT('a' VALUE NULL, 'b' VALUE 2 ABSENT ON NULL) FROM dual
+122_json_array      | SELECT JSON_ARRAY(1, 'a', NULL NULL ON NULL) FROM dual
+122_json_objectagg  | SELECT JSON_OBJECTAGG(KEY k VALUE v) FROM (SELECT 'a' k, 1 v FROM dual UNION ALL SELECT 'b', 2 FROM dual)
+122_json_arrayagg   | SELECT JSON_ARRAYAGG(n ORDER BY n DESC) FROM (SELECT level n FROM dual CONNECT BY level <= 3)
+122_approx_median   | SELECT APPROX_MEDIAN(n) FROM (SELECT level n FROM dual CONNECT BY level <= 5)
+122_approx_percentile | SELECT APPROX_PERCENTILE(0.5) WITHIN GROUP (ORDER BY n) FROM (SELECT level n FROM dual CONNECT BY level <= 5)
+122_long_identifier | SELECT 1 AS a_really_long_identifier_name_that_goes_past_thirty_characters FROM dual
+18c_to_utc_timestamp_tz | SELECT TO_CHAR(TO_UTC_TIMESTAMP_TZ('2026-10-19T10:00:00+02:00'), 'YYYY-MM-DD HH24:MI') FROM dual
+18c_json_equal      | SELECT CASE WHEN JSON_EQUAL('{"a":1,"b":2}', '{"b":2,"a":1}') THEN 'y' ELSE 'n' END FROM dual
+19c_listagg_distinct | SELECT LISTAGG(DISTINCT x, ',') WITHIN GROUP (ORDER BY x) FROM (SELECT 'b' x FROM dual UNION ALL SELECT 'a' FROM dual UNION ALL SELECT 'b' FROM dual)
+19c_json_serialize  | SELECT JSON_SERIALIZE('{ "a" : [1, 2] }') FROM dual
+19c_json_mergepatch | SELECT JSON_MERGEPATCH('{"a":1,"b":2}', '{"b":null,"c":3}') FROM dual
+21c_except          | SELECT level FROM dual CONNECT BY level <= 3 EXCEPT SELECT 2 FROM dual ORDER BY 1
+21c_minus_all       | SELECT x FROM (SELECT 1 x FROM dual UNION ALL SELECT 1 FROM dual UNION ALL SELECT 2 FROM dual) MINUS ALL SELECT 1 FROM dual ORDER BY 1
+21c_intersect_all   | SELECT x FROM (SELECT 1 x FROM dual UNION ALL SELECT 1 FROM dual UNION ALL SELECT 2 FROM dual) INTERSECT ALL SELECT x FROM (SELECT 1 x FROM dual UNION ALL SELECT 1 FROM dual) ORDER BY 1
+21c_except_all      | SELECT x FROM (SELECT 1 x FROM dual UNION ALL SELECT 1 FROM dual) EXCEPT ALL SELECT 1 FROM dual
+21c_window_clause   | SELECT n, SUM(n) OVER w FROM (SELECT level n FROM dual CONNECT BY level <= 3) WINDOW w AS (ORDER BY n) ORDER BY n
+21c_groups_frame    | SELECT n, SUM(n) OVER (ORDER BY n GROUPS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM (SELECT 1 n FROM dual UNION ALL SELECT 1 FROM dual UNION ALL SELECT 2 FROM dual UNION ALL SELECT 3 FROM dual) ORDER BY n
+21c_frame_exclude   | SELECT n, SUM(n) OVER (ORDER BY n ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING EXCLUDE CURRENT ROW) FROM (SELECT level n FROM dual CONNECT BY level <= 3) ORDER BY n
+21c_bit_aggs        | SELECT BIT_AND_AGG(n), BIT_OR_AGG(n), BIT_XOR_AGG(n) FROM (SELECT 6 n FROM dual UNION ALL SELECT 3 FROM dual)
+21c_any_value       | SELECT g, ANY_VALUE(x) FROM (SELECT 1 g, 'a' x FROM dual UNION ALL SELECT 1, 'a' FROM dual) GROUP BY g
+21c_skewness_kurtosis | SELECT ROUND(SKEWNESS_POP(n), 6), ROUND(KURTOSIS_POP(n), 6) FROM (SELECT level * level n FROM dual CONNECT BY level <= 5)
+21c_json_scalar     | SELECT JSON_SERIALIZE(JSON_SCALAR('a')) FROM dual
+21c_json_transform  | SELECT JSON_SERIALIZE(JSON_TRANSFORM('{"a":1}', SET '$.b' = 2)) FROM dual
+23ai_no_from        | SELECT 1 + 1
+23ai_boolean_literal | SELECT CASE WHEN TRUE AND NOT FALSE THEN 'y' ELSE 'n' END FROM dual
+23ai_is_true        | SELECT CASE WHEN (1 = 1) IS TRUE THEN 'y' ELSE 'n' END FROM dual
+23ai_to_boolean     | SELECT CASE WHEN TO_BOOLEAN('yes') THEN 'y' ELSE 'n' END FROM dual
+23ai_boolean_aggs   | SELECT CASE WHEN BOOLEAN_AND_AGG(b) THEN 'y' ELSE 'n' END, CASE WHEN BOOLEAN_OR_AGG(b) THEN 'y' ELSE 'n' END FROM (SELECT TRUE b FROM dual UNION ALL SELECT FALSE FROM dual)
+23ai_group_by_alias | SELECT MOD(level, 2) m, COUNT(*) FROM dual CONNECT BY level <= 5 GROUP BY m ORDER BY m
+23ai_having_alias   | SELECT MOD(level, 2) m, COUNT(*) c FROM dual CONNECT BY level <= 5 GROUP BY m HAVING c > 2
+23ai_values_table   | SELECT * FROM (VALUES (1, 'a'), (2, 'b')) t (n, s) ORDER BY n
+23ai_interval_sum   | SELECT SUM(i) FROM (SELECT INTERVAL '1' DAY i FROM dual UNION ALL SELECT INTERVAL '2' HOUR FROM dual)
+23ai_floor_ceil_date | SELECT FLOOR(DATE '2026-10-19', 'MM'), CEIL(DATE '2026-10-19', 'MM') FROM dual
+23ai_time_bucket    | SELECT TO_CHAR(TIME_BUCKET(TIMESTAMP '2026-10-19 10:47:00', INTERVAL '15' MINUTE, TIMESTAMP '2026-01-01 00:00:00'), 'HH24:MI') FROM dual
+23ai_uuid           | SELECT LENGTH(RAWTOHEX(UUID())) FROM dual
+23ai_vector_distance | SELECT VECTOR_DISTANCE(TO_VECTOR('[1, 2]'), TO_VECTOR('[1, 3]'), EUCLIDEAN) FROM dual
+122_json_array_default | SELECT JSON_ARRAY(1, NULL, 2) FROM dual
+122_json_arrayagg_nulls | SELECT JSON_ARRAYAGG(n ORDER BY n) FROM (SELECT 2 n FROM dual UNION ALL SELECT NULL FROM dual UNION ALL SELECT 1 FROM dual)
+122_json_objectagg_null | SELECT JSON_OBJECTAGG(KEY k VALUE v) FROM (SELECT 'a' k, NULL v FROM dual UNION ALL SELECT 'b', 2 FROM dual)
+122_json_nested     | SELECT JSON_OBJECT('a' VALUE JSON_ARRAY(1, 'x'), 'b' VALUE JSON_OBJECT('c' VALUE 'd, e: f')) FROM dual
+19c_json_mergepatch_nested | SELECT JSON_MERGEPATCH('{"a":{"x":1,"y":2},"b":[1]}', '{"a":{"y":null,"z":3},"b":{"c":1}}') FROM dual
+11g_pivot_two_aggregates | SELECT * FROM (SELECT 'x' g, 'a' d, 1 v FROM dual UNION ALL SELECT 'x', 'b', 2 FROM dual UNION ALL SELECT 'y', 'a', 3 FROM dual) PIVOT (SUM(v) AS s, COUNT(*) AS n FOR d IN ('a' AS a, 'b' AS b)) ORDER BY g
+11g_pivot_numbers   | SELECT * FROM (SELECT 10 deptno, 5 sal FROM dual UNION ALL SELECT 20, 7 FROM dual) PIVOT (SUM(sal) FOR deptno IN (10, 20))
+11g_unpivot_include_nulls | SELECT * FROM (SELECT 1 id, 5 q1, NULL q2 FROM dual) UNPIVOT INCLUDE NULLS (amt FOR qtr IN (q1, q2)) ORDER BY qtr
+21c_set_chain_left_to_right | SELECT x FROM (SELECT 1 x FROM dual UNION ALL SELECT 2 FROM dual) UNION SELECT 3 FROM dual INTERSECT SELECT 3 FROM dual ORDER BY 1
+12c_fetch_offset_percent | SELECT n FROM (SELECT level n FROM dual CONNECT BY level <= 10) ORDER BY n DESC OFFSET 1 ROWS FETCH NEXT 20 PERCENT ROWS ONLY
+stat_aggregates     | SELECT ROUND(STDDEV(n), 6), ROUND(STDDEV_POP(n), 6), ROUND(VARIANCE(n), 6), MEDIAN(n), ROUND(CORR(n, n * n), 6), ROUND(COVAR_SAMP(n, n), 6) FROM (SELECT level n FROM dual CONNECT BY level <= 4)
+stat_one_row        | SELECT STDDEV(n), STDDEV_SAMP(n), VARIANCE(n), VAR_SAMP(n), MEDIAN(n) FROM (SELECT 5 n FROM dual)
+stat_mode_ties      | SELECT STATS_MODE(n) FROM (SELECT 3 n FROM dual UNION ALL SELECT 1 FROM dual UNION ALL SELECT 3 FROM dual UNION ALL SELECT 1 FROM dual UNION ALL SELECT 2 FROM dual)
+stat_percentiles    | SELECT PERCENTILE_CONT(0.25) WITHIN GROUP (ORDER BY n DESC), PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY n), APPROX_PERCENTILE(0.5) WITHIN GROUP (ORDER BY n) FROM (SELECT level n FROM dual CONNECT BY level <= 4)
+stat_kurtosis_samp  | SELECT ROUND(SKEWNESS_SAMP(n), 6), ROUND(KURTOSIS_SAMP(n), 6) FROM (SELECT level * level n FROM dual CONNECT BY level <= 5)
+stat_window         | SELECT n, ROUND(STDDEV(n) OVER (ORDER BY n ROWS BETWEEN 1 PRECEDING AND CURRENT ROW), 4) FROM (SELECT level n FROM dual CONNECT BY level <= 3) ORDER BY n
+23ai_ceil_on_boundary | SELECT CEIL(DATE '2026-10-01', 'MM'), CEIL(DATE '2026-10-19', 'Q'), FLOOR(DATE '2026-10-19', 'YYYY') FROM dual
+19c_listagg_distinct_desc | SELECT LISTAGG(DISTINCT x, '-') WITHIN GROUP (ORDER BY x DESC) FROM (SELECT 'b' x FROM dual UNION ALL SELECT 'a' FROM dual UNION ALL SELECT 'b' FROM dual)

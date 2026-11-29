@@ -1,0 +1,7 @@
+[
+  {"id": 101, "customer": "Ada Lovelace",  "total": 54.47,
+   "item": {"sku": "WIDGET-3", "qty": 3}},
+  {"id": 102, "customer": "Grace Hopper",  "total": 49.00,
+   "item": {"sku": "GADGET-2", "qty": 2}},
+  {"id": 103, "customer": "Charles Babbage", "total": 0}
+]

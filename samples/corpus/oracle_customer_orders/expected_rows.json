@@ -1,0 +1,9 @@
+{
+  "customers": 392,
+  "stores": 23,
+  "products": 46,
+  "orders": 1950,
+  "order_items": 3914,
+  "shipments": 1892,
+  "inventory": 566
+}

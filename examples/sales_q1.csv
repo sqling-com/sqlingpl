@@ -1,0 +1,6 @@
+id,region,rep,amount,sold
+1,North,Alice,1200.50,2024-01-15
+2,South,Bob,890.25,2024-01-18
+3,North,Alice,2400.00,2024-02-02
+4,East,Carol,1750.75,2024-02-11
+5,South,Bob,640.00,2024-03-07

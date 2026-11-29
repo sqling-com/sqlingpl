@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sqlingpl"
+version = "0.1.0"
+description = "A PL/SQL interpreter over SQLite and DuckDB"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+# No required dependencies: SQLite ships with Python.  DuckDB is optional and
+# imported lazily, so the interpreter starts without it.
+dependencies = []
+
+[project.optional-dependencies]
+# numpy is not DuckDB's own dependency, but its Python UDF machinery needs it,
+# and that is how the Oracle function set is installed into DuckDB.
+duckdb = ["duckdb>=0.9", "numpy"]
+# psycopg 3 is the Postgres driver. Binary wheels avoid the local libpq build,
+# which is what most callers want; a source install can drop the [binary].
+postgres = ["psycopg[binary]>=3.1"]
+# python-oracledb in thin mode: it speaks Oracle's protocol itself, so there
+# are no Oracle client libraries to install alongside it.
+oracle = ["oracledb>=2.0"]
+# ``cryptography`` only matters to the ENCRYPT / DECRYPT members of
+# DBMS_CRYPTO -- HASH / MAC / RANDOM run on stdlib alone, which is the
+# common case (password hashing in app-table auth).  Not required by
+# default so the Pyodide / minimal-install paths keep working; a server
+# that needs ENCRYPT installs this extra.
+crypto = ["cryptography>=41"]
+dev = ["pytest>=7"]
+
+[project.scripts]
+# The Python package is ``sqlingpl``; the main command on the user's
+# PATH is ``sqling`` to match the public brand.  ``sqling-sqlldr`` is
+# the standalone bulk-loader entry point, Oracle-sqlldr-shaped so
+# migrated scripts can keep their invocation line intact.
+sqling = "sqlingpl.cli:main"
+sqling-sqlldr = "sqlingpl.sqlldr:main"
+
+[tool.setuptools.packages.find]
+include = ["sqlingpl*"]
+
+[tool.setuptools.package-data]
+sqlingpl = ["*.sql"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "slow: drives the REPL through a pseudo-terminal; skip with -m 'not slow'",
+]

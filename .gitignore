@@ -1,0 +1,22 @@
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+
+# Written by the examples when they are run.
+examples/emp_export.csv
+examples/emp_export.sql
+examples/emp_export.json
+examples/report.lst
+examples/sales.parquet
+report.lst
+*.db
+build/
+dist/
+# Belt-and-braces: SPOOL output from a test run at the repo root.
+/emp_export.csv
+/emp_export.sql
+/emp_export.json
+/report.lst
+*.resubmit.sql
+

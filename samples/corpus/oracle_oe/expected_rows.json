@@ -1,0 +1,8 @@
+{
+  "customers": 319,
+  "warehouses": 9,
+  "inventories": 1112,
+  "orders": 105,
+  "order_items": 665,
+  "product_information": 288
+}

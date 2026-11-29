@@ -1,0 +1,7 @@
+# SQL-only functions (Oracle refuses them in PL/SQL expressions)
+decode_null       | SELECT DECODE(NULL, NULL, 'matched', 'nope') FROM dual
+decode_default    | SELECT DECODE(3, 1, 'one', 2, 'two', 'other') FROM dual
+reverse_str       | SELECT REVERSE('abc') FROM dual
+width_bucket      | SELECT WIDTH_BUCKET(42, 0, 100, 10) FROM dual
+avg_whole         | SELECT AVG(n) FROM (SELECT 1 n FROM dual UNION ALL SELECT 3 FROM dual)
+avg_fraction      | SELECT AVG(n) FROM (SELECT 1 n FROM dual UNION ALL SELECT 2 FROM dual)

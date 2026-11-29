@@ -1,0 +1,9 @@
+Exported from the old system on 2024-03-05
+id,name,dept,sal,hired
+1,Alice,10,92000,01-APR-2019
+2,Bob,10,78000,15-SEP-2021
+3,Carol,20,104000,20-JAN-2017
+4,Dan,20,not-a-number,05-JUN-2023
+5,Erin,30,54000,30-NOV-2022
+6,Frank,30
+7,"Hopper, Grace",10,120000,09-DEC-1906

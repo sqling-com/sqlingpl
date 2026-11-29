@@ -1,0 +1,35 @@
+# Numbers: rounding, MOD, division, conversions
+round_half        | ROUND(2.5)
+round_neg_half    | ROUND(-2.5)
+round_digits      | ROUND(123.456, 2)
+round_neg_digits  | ROUND(1234.5, -2)
+trunc_num         | TRUNC(123.789, 1)
+trunc_neg         | TRUNC(-7.9)
+ceil_floor        | CEIL(-1.5) || ',' || FLOOR(-1.5)
+mod_neg           | MOD(-7, 3)
+mod_zero          | MOD(7, 0)
+remainder         | REMAINDER(7, 4)
+power_frac        | POWER(2, 0.5)
+sqrt_val          | SQRT(2)
+abs_sign          | ABS(-3) || SIGN(-3) || SIGN(0)
+division          | 1/3
+division_int      | 10/4
+big_number        | 12345678901234567890 * 10
+small_number      | 0.1 + 0.2
+exp_ln            | ROUND(EXP(1), 10) || ' ' || ROUND(LN(10), 10)
+log_base          | LOG(2, 8)
+to_number_text    | TO_NUMBER('  42  ')
+to_number_fmt     | TO_NUMBER('1,234.50', '9,999.99')
+to_char_num       | TO_CHAR(1234.5)
+to_char_mask      | TO_CHAR(1234.5, '9,999.99')
+to_char_zero      | TO_CHAR(0.5, '0.00')
+to_char_leading   | TO_CHAR(0.5)
+to_char_neg_mask  | TO_CHAR(-12.3, '999.99')
+to_char_dollar    | TO_CHAR(12.3, '$999.99')
+to_char_fm        | TO_CHAR(12.3, 'FM999.99')
+to_char_overflow  | TO_CHAR(12345, '999')
+to_char_sci       | TO_CHAR(12345, '9.99EEEE')
+implicit_concat   | 1 || 2
+implicit_add      | '3' + 4
+number_compare    | CASE WHEN '10' > '9' THEN 'string' ELSE 'number' END
+bitand_val        | BITAND(12, 10)

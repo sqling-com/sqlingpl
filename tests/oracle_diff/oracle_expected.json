@@ -1,0 +1,2886 @@
+{
+ "conversion.binary_double": [
+  [
+   "0"
+  ],
+  null
+ ],
+ "conversion.cast_default": [
+  [
+   "-1|"
+  ],
+  null
+ ],
+ "conversion.default_bad": [
+  [
+   "-1"
+  ],
+  null
+ ],
+ "conversion.default_bad_default": [
+  [],
+  "ORA-01722"
+ ],
+ "conversion.default_date": [
+  [
+   "2000-01-01|2024-02-29"
+  ],
+  null
+ ],
+ "conversion.default_eager": [
+  [],
+  "ORA-01722"
+ ],
+ "conversion.default_good": [
+  [
+   "12"
+  ],
+  null
+ ],
+ "conversion.default_mask": [
+  [
+   "1234.5|7"
+  ],
+  null
+ ],
+ "conversion.default_null": [
+  [
+   ""
+  ],
+  null
+ ],
+ "conversion.default_null_input": [
+  [
+   "|"
+  ],
+  null
+ ],
+ "conversion.default_timestamp": [
+  [
+   "|2024-12-01 10:00"
+  ],
+  null
+ ],
+ "conversion.plsql_cast_default": [
+  [
+   "null"
+  ],
+  null
+ ],
+ "conversion.plsql_date_default": [
+  [
+   "2001-02-03"
+  ],
+  null
+ ],
+ "conversion.plsql_default": [
+  [
+   "-1"
+  ],
+  null
+ ],
+ "conversion.plsql_default_bad_needed": [
+  [
+   "-6502"
+  ],
+  null
+ ],
+ "conversion.plsql_default_bind_into": [
+  [
+   "5"
+  ],
+  null
+ ],
+ "conversion.plsql_default_lazy": [
+  [
+   "12"
+  ],
+  null
+ ],
+ "conversion.plsql_is_numeric": [
+  [
+   "YNYN"
+  ],
+  null
+ ],
+ "conversion.plsql_to_number_comma": [
+  [
+   "VALUE_ERROR"
+  ],
+  null
+ ],
+ "conversion.plsql_validate": [
+  [
+   "011"
+  ],
+  null
+ ],
+ "conversion.plsql_validate_into": [
+  [
+   "0"
+  ],
+  null
+ ],
+ "conversion.to_number_comma": [
+  [],
+  "ORA-01722"
+ ],
+ "conversion.validate_date": [
+  [
+   "0|1|0"
+  ],
+  null
+ ],
+ "conversion.validate_mask": [
+  [
+   "1|0|1|1"
+  ],
+  null
+ ],
+ "conversion.validate_number": [
+  [
+   "0|1|1|1|1"
+  ],
+  null
+ ],
+ "conversion.validate_numeric_in": [
+  [
+   "1|1"
+  ],
+  null
+ ],
+ "conversion.validate_where": [
+  [
+   "3"
+  ],
+  null
+ ],
+ "dates.add_months_end": [
+  [
+   "2026-02-28"
+  ],
+  null
+ ],
+ "dates.add_months_neg": [
+  [
+   "2023-02-28"
+  ],
+  null
+ ],
+ "dates.date_compare": [
+  [
+   "later"
+  ],
+  null
+ ],
+ "dates.date_diff": [
+  [
+   "28"
+  ],
+  null
+ ],
+ "dates.date_fraction": [
+  [
+   "2026-03-16 12:00"
+  ],
+  null
+ ],
+ "dates.date_literal": [
+  [
+   "2026-03-15"
+  ],
+  null
+ ],
+ "dates.date_plus_days": [
+  [
+   "2026-03-02"
+  ],
+  null
+ ],
+ "dates.extract_month": [
+  [
+   "3"
+  ],
+  null
+ ],
+ "dates.extract_year": [
+  [
+   "2026"
+  ],
+  null
+ ],
+ "dates.implicit_date": [
+  [
+   "2026-03-06"
+  ],
+  null
+ ],
+ "dates.interval_day": [
+  [
+   "2026-03-07"
+  ],
+  null
+ ],
+ "dates.interval_month": [
+  [],
+  "ORA-01839"
+ ],
+ "dates.last_day": [
+  [
+   "2024-02-29"
+  ],
+  null
+ ],
+ "dates.months_between": [
+  [
+   "2.4516129032258064516129032258064516129"
+  ],
+  null
+ ],
+ "dates.months_between_e": [
+  [
+   "1"
+  ],
+  null
+ ],
+ "dates.next_day": [
+  [
+   "2026-03-16"
+  ],
+  null
+ ],
+ "dates.round_month": [
+  [
+   "2026-04-01"
+  ],
+  null
+ ],
+ "dates.round_year": [
+  [
+   "2027-01-01"
+  ],
+  null
+ ],
+ "dates.to_char_day": [
+  [
+   "THU Thursday  5"
+  ],
+  null
+ ],
+ "dates.to_char_ddd": [
+  [
+   "064"
+  ],
+  null
+ ],
+ "dates.to_char_ddspth": [
+  [
+   "Third"
+  ],
+  null
+ ],
+ "dates.to_char_ddth": [
+  [
+   "03RD"
+  ],
+  null
+ ],
+ "dates.to_char_fm_month": [
+  [
+   "March 5, 2026"
+  ],
+  null
+ ],
+ "dates.to_char_mon": [
+  [
+   "05-MAR-2026"
+  ],
+  null
+ ],
+ "dates.to_char_month": [
+  [
+   "March     05, 2026"
+  ],
+  null
+ ],
+ "dates.to_char_q": [
+  [
+   "3"
+  ],
+  null
+ ],
+ "dates.to_char_quoted": [
+  [
+   "Day 05 of March    "
+  ],
+  null
+ ],
+ "dates.to_char_time": [
+  [
+   "01:07:09 PM"
+  ],
+  null
+ ],
+ "dates.to_char_ww_iw": [
+  [
+   "10 10"
+  ],
+  null
+ ],
+ "dates.to_date_fx": [
+  [
+   "2026-03-05"
+  ],
+  null
+ ],
+ "dates.to_date_mon": [
+  [
+   "2026-03-05"
+  ],
+  null
+ ],
+ "dates.to_date_rr": [
+  [
+   "2049-03-05"
+  ],
+  null
+ ],
+ "dates.to_date_rr2": [
+  [
+   "1951-03-05"
+  ],
+  null
+ ],
+ "dates.trunc_iw": [
+  [
+   "2026-03-09"
+  ],
+  null
+ ],
+ "dates.trunc_month": [
+  [
+   "2026-03-01"
+  ],
+  null
+ ],
+ "dates.trunc_q": [
+  [
+   "2026-07-01"
+  ],
+  null
+ ],
+ "dates.trunc_year": [
+  [
+   "2026-01-01"
+  ],
+  null
+ ],
+ "dates.ts_literal": [
+  [
+   "2026-03-05 10:11:12.500"
+  ],
+  null
+ ],
+ "dml.currval_before_nextval": [
+  [
+   "-8002"
+  ],
+  null
+ ],
+ "dml.delete_returning_count": [
+  [
+   "2 2"
+  ],
+  null
+ ],
+ "dml.insert_select": [
+  [
+   "",
+   "6"
+  ],
+  null
+ ],
+ "dml.merge_basic": [
+  [
+   "1new",
+   "2ins"
+  ],
+  null
+ ],
+ "dml.number_precision_insert": [
+  [
+   "123.46",
+   "-1438"
+  ],
+  null
+ ],
+ "dml.sequence_currval": [
+  [
+   "5",
+   "5",
+   "10"
+  ],
+  null
+ ],
+ "dml.update_correlated": [
+  [
+   "1 5",
+   "2 null"
+  ],
+  null
+ ],
+ "dml.varchar_overflow_insert": [
+  [
+   "-12899"
+  ],
+  null
+ ],
+ "dml.view_dml": [
+  [
+   "b"
+  ],
+  null
+ ],
+ "errors.check_violation": [
+  [
+   "-2290"
+  ],
+  null
+ ],
+ "errors.dup_val_on_index": [
+  [
+   "dvoi -1"
+  ],
+  null
+ ],
+ "errors.error_in_declaration": [
+  [
+   "enclosing handler"
+  ],
+  null
+ ],
+ "errors.fk_violation": [
+  [
+   "-2291"
+  ],
+  null
+ ],
+ "errors.no_data_found": [
+  [
+   "ndf 100"
+  ],
+  null
+ ],
+ "errors.not_null_violation": [
+  [
+   "-1400"
+  ],
+  null
+ ],
+ "errors.pragma_exception_init": [
+  [
+   "dup -1"
+  ],
+  null
+ ],
+ "errors.raise_application_error": [
+  [
+   "-20123 ORA-20123: custom message"
+  ],
+  null
+ ],
+ "errors.reraise_in_handler": [
+  [
+   "inner",
+   "outer 100"
+  ],
+  null
+ ],
+ "errors.savepoint_rollback": [
+  [
+   "1"
+  ],
+  null
+ ],
+ "errors.sql_rowcount": [
+  [
+   "2",
+   "0",
+   "notfound"
+  ],
+  null
+ ],
+ "errors.sqlerrm_of_code": [
+  [
+   "ORA-01403: no data found",
+   "ORA-0000: normal, successful completion"
+  ],
+  null
+ ],
+ "errors.to_number_null_and_empty": [
+  [
+   "null null"
+  ],
+  null
+ ],
+ "errors.to_number_select_into": [
+  [
+   "in -1722"
+  ],
+  null
+ ],
+ "errors.to_number_sql_unhandled": [
+  [],
+  "ORA-01722"
+ ],
+ "errors.too_many_rows": [
+  [
+   "tmr -1422"
+  ],
+  null
+ ],
+ "errors.unhandled_error": [
+  [
+   "before"
+  ],
+  "ORA-20001"
+ ],
+ "errors.user_exception_sqlcode": [
+  [
+   "1 User-Defined Exception"
+  ],
+  null
+ ],
+ "errors.value_error_conversion": [
+  [
+   "ve -6502"
+  ],
+  null
+ ],
+ "errors.value_error_length": [
+  [
+   "ve -6502"
+  ],
+  null
+ ],
+ "errors.zero_divide": [
+  [
+   "zd -1476"
+  ],
+  null
+ ],
+ "modern.11g_nth_value": [
+  [
+   "1|2",
+   "2|2",
+   "3|2"
+  ],
+  null
+ ],
+ "modern.11g_pivot": [
+  [
+   "4|2"
+  ],
+  null
+ ],
+ "modern.11g_pivot_numbers": [
+  [
+   "5|7"
+  ],
+  null
+ ],
+ "modern.11g_pivot_two_aggregates": [
+  [
+   "x|1|1|2|1",
+   "y|3|1||0"
+  ],
+  null
+ ],
+ "modern.11g_recursive_with": [
+  [
+   "1",
+   "2",
+   "3"
+  ],
+  null
+ ],
+ "modern.11g_unpivot": [
+  [
+   "A|1",
+   "B|2"
+  ],
+  null
+ ],
+ "modern.11g_unpivot_include_nulls": [
+  [
+   "1|Q1|5",
+   "1|Q2|"
+  ],
+  null
+ ],
+ "modern.122_approx_median": [
+  [
+   "3"
+  ],
+  null
+ ],
+ "modern.122_approx_percentile": [
+  [
+   "3"
+  ],
+  null
+ ],
+ "modern.122_json_array": [
+  [
+   "[1,\"a\",null]"
+  ],
+  null
+ ],
+ "modern.122_json_array_default": [
+  [
+   "[1,2]"
+  ],
+  null
+ ],
+ "modern.122_json_arrayagg": [
+  [
+   "[3,2,1]"
+  ],
+  null
+ ],
+ "modern.122_json_arrayagg_nulls": [
+  [
+   "[1,2]"
+  ],
+  null
+ ],
+ "modern.122_json_nested": [
+  [
+   "{\"a\":[1,\"x\"],\"b\":{\"c\":\"d, e: f\"}}"
+  ],
+  null
+ ],
+ "modern.122_json_object": [
+  [
+   "{\"a\":1,\"b\":\"x\"}"
+  ],
+  null
+ ],
+ "modern.122_json_object_absent": [
+  [
+   "{\"b\":2}"
+  ],
+  null
+ ],
+ "modern.122_json_objectagg": [
+  [
+   "{\"a\":1,\"b\":2}"
+  ],
+  null
+ ],
+ "modern.122_json_objectagg_null": [
+  [
+   "{\"a\":null,\"b\":2}"
+  ],
+  null
+ ],
+ "modern.122_listagg_overflow": [
+  [
+   "a,b"
+  ],
+  null
+ ],
+ "modern.122_long_identifier": [
+  [
+   "1"
+  ],
+  null
+ ],
+ "modern.122_validate_conversion": [
+  [
+   "0|1|0"
+  ],
+  null
+ ],
+ "modern.12c_apply_latest_per_customer": [
+  [
+   "ann|7",
+   "bob|9",
+   "cy|",
+   "ann|7",
+   "bob|9"
+  ],
+  null
+ ],
+ "modern.12c_approx_count_distinct": [
+  [
+   "7"
+  ],
+  null
+ ],
+ "modern.12c_cross_apply": [
+  [
+   "1|10",
+   "2|20"
+  ],
+  null
+ ],
+ "modern.12c_default_on_null": [
+  [
+   "zz"
+  ],
+  null
+ ],
+ "modern.12c_default_sequence": [
+  [
+   "100|a",
+   "101|b"
+  ],
+  null
+ ],
+ "modern.12c_fetch_first": [
+  [
+   "1",
+   "2",
+   "3"
+  ],
+  null
+ ],
+ "modern.12c_fetch_offset_percent": [
+  [
+   "9",
+   "8"
+  ],
+  null
+ ],
+ "modern.12c_fetch_percent": [
+  [
+   "1",
+   "2",
+   "3"
+  ],
+  null
+ ],
+ "modern.12c_fetch_ties": [
+  [
+   "1",
+   "2",
+   "2"
+  ],
+  null
+ ],
+ "modern.12c_identity_always": [
+  [
+   "1|a",
+   "2|b"
+  ],
+  null
+ ],
+ "modern.12c_identity_always_refuses_a_value": [
+  [],
+  "ORA-32795"
+ ],
+ "modern.12c_identity_by_default_on_null": [
+  [
+   "10|a",
+   "99|b",
+   "11|c"
+  ],
+  null
+ ],
+ "modern.12c_invisible_column": [
+  [
+   "1",
+   "2",
+   "1|",
+   "2|3"
+  ],
+  null
+ ],
+ "modern.12c_invisible_rowtype": [
+  [
+   "1x"
+  ],
+  null
+ ],
+ "modern.12c_is_json": [
+  [
+   "y|y"
+  ],
+  null
+ ],
+ "modern.12c_json_exists": [
+  [
+   "y"
+  ],
+  null
+ ],
+ "modern.12c_json_query": [
+  [
+   "[1,2]"
+  ],
+  null
+ ],
+ "modern.12c_json_table": [
+  [
+   "1|a",
+   "2|b"
+  ],
+  null
+ ],
+ "modern.12c_json_table_nested": [
+  [
+   "1|x",
+   "1|y"
+  ],
+  null
+ ],
+ "modern.12c_json_value": [
+  [
+   "5"
+  ],
+  null
+ ],
+ "modern.12c_lateral": [
+  [
+   "1|10",
+   "2|20"
+  ],
+  null
+ ],
+ "modern.12c_match_recognize": [
+  [
+   "4|4",
+   "6|7"
+  ],
+  null
+ ],
+ "modern.12c_multiple_indexes_same_columns": [
+  [
+   "0"
+  ],
+  null
+ ],
+ "modern.12c_offset_fetch": [
+  [
+   "3",
+   "4"
+  ],
+  null
+ ],
+ "modern.12c_outer_apply": [
+  [
+   "1|1",
+   "2|"
+  ],
+  null
+ ],
+ "modern.12c_standard_hash": [
+  [
+   "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD"
+  ],
+  null
+ ],
+ "modern.12c_standard_hash_md5": [
+  [
+   "900150983CD24FB0D6963F7D28E17F72"
+  ],
+  null
+ ],
+ "modern.12c_temporal_validity": [
+  [
+   "old",
+   "old",
+   "new"
+  ],
+  null
+ ],
+ "modern.12c_truncate_cascade": [
+  [
+   "0"
+  ],
+  null
+ ],
+ "modern.12c_with_function": [
+  [
+   "42"
+  ],
+  null
+ ],
+ "modern.12c_with_function_dynamic": [
+  [
+   "42"
+  ],
+  null
+ ],
+ "modern.18c_json_equal": [
+  [
+   "y"
+  ],
+  null
+ ],
+ "modern.18c_to_utc_timestamp_tz": [
+  [
+   "2026-10-19 10:00"
+  ],
+  null
+ ],
+ "modern.19c_json_mergepatch": [
+  [
+   "{\"a\":1,\"c\":3}"
+  ],
+  null
+ ],
+ "modern.19c_json_mergepatch_nested": [
+  [
+   "{\"a\":{\"x\":1,\"z\":3},\"b\":{\"c\":1}}"
+  ],
+  null
+ ],
+ "modern.19c_json_object_star": [
+  [
+   "{\"A\":1,\"B\":\"x\"}"
+  ],
+  null
+ ],
+ "modern.19c_json_serialize": [
+  [
+   "{\"a\":[1,2]}"
+  ],
+  null
+ ],
+ "modern.19c_listagg_distinct": [
+  [
+   "a,b"
+  ],
+  null
+ ],
+ "modern.19c_listagg_distinct_desc": [
+  [
+   "b-a"
+  ],
+  null
+ ],
+ "modern.19c_sql_macro_table_param": [
+  [
+   "5",
+   "4"
+  ],
+  null
+ ],
+ "modern.19c_sql_macro_table_scalar_params": [
+  [
+   "1",
+   "2",
+   "3"
+  ],
+  null
+ ],
+ "modern.21c_any_value": [
+  [
+   "1|a"
+  ],
+  null
+ ],
+ "modern.21c_bit_aggs": [
+  [
+   "2|7|5"
+  ],
+  null
+ ],
+ "modern.21c_blockchain_table": [
+  [
+   "1"
+  ],
+  null
+ ],
+ "modern.21c_except": [
+  [
+   "1",
+   "3"
+  ],
+  null
+ ],
+ "modern.21c_except_all": [
+  [
+   "1"
+  ],
+  null
+ ],
+ "modern.21c_frame_exclude": [
+  [
+   "1|2",
+   "2|4",
+   "3|2"
+  ],
+  null
+ ],
+ "modern.21c_groups_frame": [
+  [
+   "1|2",
+   "1|2",
+   "2|4",
+   "3|5"
+  ],
+  null
+ ],
+ "modern.21c_intersect_all": [
+  [
+   "1",
+   "1"
+  ],
+  null
+ ],
+ "modern.21c_json_scalar": [
+  [
+   "\"a\""
+  ],
+  null
+ ],
+ "modern.21c_json_transform": [
+  [
+   "{\"a\":1,\"b\":2}"
+  ],
+  null
+ ],
+ "modern.21c_json_type": [
+  [
+   "x",
+   "x"
+  ],
+  null
+ ],
+ "modern.21c_minus_all": [
+  [
+   "1",
+   "2"
+  ],
+  null
+ ],
+ "modern.21c_set_chain_left_to_right": [
+  [
+   "3"
+  ],
+  null
+ ],
+ "modern.21c_skewness_kurtosis": [
+  [
+   "0.469299|-1.160585"
+  ],
+  null
+ ],
+ "modern.21c_sql_macro_scalar": [
+  [
+   "2",
+   "4"
+  ],
+  null
+ ],
+ "modern.21c_window_clause": [
+  [
+   "1|1",
+   "2|3",
+   "3|6"
+  ],
+  null
+ ],
+ "modern.23ai_annotations": [
+  [
+   "DISPLAY|Number",
+   "PURPOSE|test"
+  ],
+  null
+ ],
+ "modern.23ai_boolean_aggs": [
+  [
+   "n|y"
+  ],
+  null
+ ],
+ "modern.23ai_boolean_column": [
+  [
+   "1",
+   "1|T",
+   "2|F",
+   "3|N"
+  ],
+  null
+ ],
+ "modern.23ai_boolean_literal": [
+  [
+   "y"
+  ],
+  null
+ ],
+ "modern.23ai_boolean_plsql_from_sql": [
+  [
+   "T"
+  ],
+  null
+ ],
+ "modern.23ai_ceil_on_boundary": [
+  [
+   "2026-10-01|2027-01-01|2026-01-01"
+  ],
+  null
+ ],
+ "modern.23ai_default_on_null_for_update": [
+  [
+   "d"
+  ],
+  null
+ ],
+ "modern.23ai_delete_from_join": [
+  [
+   "2"
+  ],
+  null
+ ],
+ "modern.23ai_delete_join_aliases": [
+  [
+   "ann"
+  ],
+  null
+ ],
+ "modern.23ai_domain": [
+  [],
+  "ORA-00955"
+ ],
+ "modern.23ai_duality_view": [
+  [
+   "sales"
+  ],
+  null
+ ],
+ "modern.23ai_floor_ceil_date": [
+  [
+   "2026-10-01|2026-11-01"
+  ],
+  null
+ ],
+ "modern.23ai_group_by_alias": [
+  [
+   "0|2",
+   "1|3"
+  ],
+  null
+ ],
+ "modern.23ai_having_alias": [
+  [
+   "1|3"
+  ],
+  null
+ ],
+ "modern.23ai_if_not_exists": [
+  [
+   "ok"
+  ],
+  null
+ ],
+ "modern.23ai_insert_several_rows": [
+  [
+   "3|6|c"
+  ],
+  null
+ ],
+ "modern.23ai_interval_sum": [
+  [
+   "1 day, 2:00:00"
+  ],
+  null
+ ],
+ "modern.23ai_is_true": [
+  [
+   "y"
+  ],
+  null
+ ],
+ "modern.23ai_no_from": [
+  [
+   "2"
+  ],
+  null
+ ],
+ "modern.23ai_property_graph": [
+  [],
+  "ORA-00955"
+ ],
+ "modern.23ai_returning_old_new": [
+  [
+   "10>15"
+  ],
+  null
+ ],
+ "modern.23ai_returning_old_new_bulk": [
+  [
+   "30",
+   "60"
+  ],
+  null
+ ],
+ "modern.23ai_time_bucket": [
+  [
+   "10:45"
+  ],
+  null
+ ],
+ "modern.23ai_to_boolean": [
+  [
+   "y"
+  ],
+  null
+ ],
+ "modern.23ai_update_from": [
+  [
+   "1|5",
+   "2|0"
+  ],
+  null
+ ],
+ "modern.23ai_uuid": [
+  [
+   "32"
+  ],
+  null
+ ],
+ "modern.23ai_values_table": [
+  [
+   "1|a",
+   "2|b"
+  ],
+  null
+ ],
+ "modern.23ai_vector_distance": [
+  [
+   "1"
+  ],
+  null
+ ],
+ "modern.stat_aggregates": [
+  [
+   "1.290994|1.118034|1.666667|2.5|0.984374|1.666667"
+  ],
+  null
+ ],
+ "modern.stat_kurtosis_samp": [
+  [
+   "0.699589|-0.64234"
+  ],
+  null
+ ],
+ "modern.stat_mode_ties": [
+  [
+   "1"
+  ],
+  null
+ ],
+ "modern.stat_one_row": [
+  [
+   "0||0||5"
+  ],
+  null
+ ],
+ "modern.stat_percentiles": [
+  [
+   "3.25|2|2"
+  ],
+  null
+ ],
+ "modern.stat_window": [
+  [
+   "1|0",
+   "2|0.7071",
+   "3|0.7071"
+  ],
+  null
+ ],
+ "modern_plsql.11g_compound_trigger": [
+  [
+   "before stmt",
+   "rows 3"
+  ],
+  null
+ ],
+ "modern_plsql.11g_continue": [
+  [
+   "1",
+   "3",
+   "5"
+  ],
+  null
+ ],
+ "modern_plsql.11g_follows_precedes_chain": [
+  [
+   "yzma"
+  ],
+  null
+ ],
+ "modern_plsql.11g_follows_trigger": [
+  [
+   "a",
+   "b"
+  ],
+  null
+ ],
+ "modern_plsql.11g_named_notation_in_sql": [
+  [
+   "102|310"
+  ],
+  null
+ ],
+ "modern_plsql.11g_precedes_refused": [
+  [],
+  "ORA-25025"
+ ],
+ "modern_plsql.11g_result_cache": [
+  [
+   "32"
+  ],
+  null
+ ],
+ "modern_plsql.11g_sequence_in_expression": [
+  [
+   "7 7"
+  ],
+  null
+ ],
+ "modern_plsql.11g_simple_integer": [
+  [
+   "-2147483648"
+  ],
+  null
+ ],
+ "modern_plsql.122_json_element_parse": [
+  [
+   "array 1"
+  ],
+  null
+ ],
+ "modern_plsql.122_json_keys": [
+  [
+   "z",
+   "a"
+  ],
+  null
+ ],
+ "modern_plsql.122_json_object_t": [
+  [
+   "1 x",
+   "3 has d",
+   "{\"a\":1,\"b\":{\"c\":\"x\"},\"d\":\"new\"}"
+  ],
+  null
+ ],
+ "modern_plsql.122_json_types_more": [
+  [
+   "1.5|1.5|null|T|SCALAR|ARRAY|6",
+   "4|first|1|SCALAR|{\"x\":3}",
+   "n,b,inner,arr,str, renamed",
+   "{\"n\":1.5,\"b\":true,\"inner\":{\"k\":1,\"added\":2},\"arr\":[\"first\",1,{\"x\":3},4],\"str\":\"t\"}",
+   "9 null",
+   "sql 2"
+  ],
+  null
+ ],
+ "modern_plsql.122_json_wrong_kind": [
+  [],
+  "ORA-40587"
+ ],
+ "modern_plsql.122_long_identifiers": [
+  [
+   "1"
+  ],
+  null
+ ],
+ "modern_plsql.122_pragma_deprecate": [
+  [
+   "still runs"
+  ],
+  null
+ ],
+ "modern_plsql.122_static_expression_length": [
+  [
+   "5"
+  ],
+  null
+ ],
+ "modern_plsql.12c_accessible_by": [
+  [
+   "5"
+  ],
+  null
+ ],
+ "modern_plsql.12c_accessible_by_member": [
+  [
+   "priv ran",
+   "priv ran"
+  ],
+  "ORA-06550"
+ ],
+ "modern_plsql.12c_accessible_by_refuses": [
+  [],
+  "ORA-06550"
+ ],
+ "modern_plsql.12c_boolean_bind_in_dynamic_plsql": [
+  [
+   "yes"
+  ],
+  null
+ ],
+ "modern_plsql.12c_pragma_udf": [
+  [
+   "42"
+  ],
+  null
+ ],
+ "modern_plsql.12c_return_result": [
+  [
+   "ResultSet #1",
+   "1"
+  ],
+  null
+ ],
+ "modern_plsql.12c_return_result_two": [
+  [
+   "out",
+   "ResultSet #1",
+   "1",
+   "ResultSet #2",
+   "x|2"
+  ],
+  null
+ ],
+ "modern_plsql.12c_table_of_package_assoc_array": [
+  [
+   "x,y"
+  ],
+  null
+ ],
+ "modern_plsql.12c_utl_call_stack": [
+  [
+   "CS.P depth 2 line 2"
+  ],
+  null
+ ],
+ "modern_plsql.12c_utl_call_stack_frames": [
+  [
+   "CS2.P.INNER_P PACKAGE BODY 2",
+   "1 CS2.P.INNER_P 5",
+   "2 CS2.P 8",
+   "3 __anonymous_block 1",
+   "1 1403 [no data found] 9"
+  ],
+  null
+ ],
+ "modern_plsql.18c_dbms_session_sleep": [
+  [
+   "slept"
+  ],
+  null
+ ],
+ "modern_plsql.18c_private_temporary_table": [
+  [
+   "1"
+  ],
+  null
+ ],
+ "modern_plsql.18c_qualified_assoc_array": [
+  [
+   "2 e 5"
+  ],
+  null
+ ],
+ "modern_plsql.18c_qualified_record": [
+  [
+   "1x",
+   "2y"
+  ],
+  null
+ ],
+ "modern_plsql.18c_qualified_string_keys": [
+  [
+   "2 x"
+  ],
+  null
+ ],
+ "modern_plsql.21c_for_by_step": [
+  [
+   "1",
+   "4",
+   "7",
+   "10"
+  ],
+  null
+ ],
+ "modern_plsql.21c_for_indices_of": [
+  [
+   "3",
+   "7"
+  ],
+  null
+ ],
+ "modern_plsql.21c_for_multiple_controls": [
+  [
+   "1",
+   "2",
+   "10",
+   "11",
+   "21",
+   "20"
+  ],
+  null
+ ],
+ "modern_plsql.21c_for_mutable_iterand": [
+  [
+   "1",
+   "6"
+  ],
+  null
+ ],
+ "modern_plsql.21c_for_pairs_of": [
+  [
+   "k1=x",
+   "k2=y"
+  ],
+  null
+ ],
+ "modern_plsql.21c_for_typed_iterand": [
+  [
+   "1",
+   "1.5",
+   "2"
+  ],
+  null
+ ],
+ "modern_plsql.21c_for_values_of": [
+  [
+   "a",
+   "b",
+   "c"
+  ],
+  null
+ ],
+ "modern_plsql.21c_for_when": [
+  [
+   "4",
+   "8"
+  ],
+  null
+ ],
+ "modern_plsql.21c_for_while": [
+  [
+   "10"
+  ],
+  null
+ ],
+ "modern_plsql.21c_iterand_immutable": [
+  [],
+  "ORA-06550"
+ ],
+ "modern_plsql.21c_iteration_mix": [
+  [
+   "3:10,30,50",
+   "1a",
+   "2b",
+   "r1",
+   "r3",
+   "r9",
+   "r27",
+   "43z",
+   "5q",
+   "rev7",
+   "rev4",
+   "rev1",
+   "c1",
+   "c3",
+   "c10",
+   "b1",
+   "b2",
+   "b3",
+   "b4",
+   "h1",
+   "h2",
+   "h3"
+  ],
+  null
+ ],
+ "modern_plsql.21c_json_type_plsql": [
+  [
+   "{\"a\":[1,2]}"
+  ],
+  null
+ ],
+ "modern_plsql.21c_qualified_index_iterator": [
+  [
+   "10 30 2"
+  ],
+  null
+ ],
+ "modern_plsql.21c_qualified_sequence": [
+  [
+   "101 103"
+  ],
+  null
+ ],
+ "modern_plsql.21c_qualified_with_iterator": [
+  [
+   "4 16"
+  ],
+  null
+ ],
+ "modern_plsql.23ai_boolean_into_sql": [
+  [
+   "1"
+  ],
+  null
+ ],
+ "modern_plsql.23ai_case_dangling_more": [
+  [
+   "null bit digit ten-ish negative other",
+   "starts with a",
+   "pick 4",
+   "mid",
+   "FALSE 0 []"
+  ],
+  null
+ ],
+ "modern_plsql.23ai_case_dangling_predicates": [
+  [
+   "six-seven"
+  ],
+  null
+ ],
+ "modern_plsql.23ai_case_statement_dangling": [
+  [
+   "over ten"
+  ],
+  null
+ ],
+ "modern_plsql.23ai_drop_if_exists_plsql": [
+  [
+   "ok"
+  ],
+  null
+ ],
+ "modern_plsql.23ai_if_not_exists_plsql": [
+  [
+   "one"
+  ],
+  null
+ ],
+ "modern_plsql.23ai_select_without_from_in_plsql": [
+  [
+   "42"
+  ],
+  null
+ ],
+ "modern_plsql.23ai_to_char_boolean": [
+  [
+   "TRUE 1"
+  ],
+  null
+ ],
+ "modern_plsql.old_autonomous_transaction": [
+  [
+   "kept"
+  ],
+  null
+ ],
+ "modern_plsql.old_bulk_limit_forall_save_exceptions": [
+  [
+   "1 at 3",
+   "3"
+  ],
+  null
+ ],
+ "modern_plsql.old_conditional_compilation": [
+  [
+   "new"
+  ],
+  null
+ ],
+ "modern_plsql.old_conditional_error": [
+  [],
+  "ORA-06550"
+ ],
+ "modern_plsql.old_conditional_inquiries": [
+  [
+   "CC_P PROCEDURE line 4",
+   "unset flag is null",
+   "[] ANONYMOUS BLOCK 1 v23"
+  ],
+  null
+ ],
+ "modern_plsql.old_cursor_variables_and_attributes": [
+  [
+   "3 3"
+  ],
+  null
+ ],
+ "modern_plsql.old_dbms_assert": [
+  [
+   "\"EMP\" emp_1"
+  ],
+  null
+ ],
+ "modern_plsql.old_dbms_sql_to_cursor_number": [
+  [
+   "2",
+   "3"
+  ],
+  null
+ ],
+ "modern_plsql.old_dbms_sql_to_refcursor": [
+  [
+   "42"
+  ],
+  null
+ ],
+ "modern_plsql.old_dynamic_compile_dbms_sql": [
+  [
+   "dbms_sql -6550"
+  ],
+  null
+ ],
+ "modern_plsql.old_dynamic_compile_errors": [
+  [
+   "syntax -6550",
+   "by name -6550",
+   "unknown -6550",
+   "create -24344",
+   "sql -900",
+   "went on"
+  ],
+  null
+ ],
+ "modern_plsql.old_dynamic_units": [
+  [
+   "before",
+   "after",
+   "ok ran",
+   "7",
+   "r=42 d=1"
+  ],
+  null
+ ],
+ "modern_plsql.old_exception_init_and_raise": [
+  [
+   "-20123 ORA-20123: custom"
+  ],
+  null
+ ],
+ "modern_plsql.old_execute_immediate_bulk": [
+  [
+   "4"
+  ],
+  null
+ ],
+ "modern_plsql.old_goto_and_labels": [
+  [
+   "11",
+   "12",
+   "13",
+   "21",
+   "done"
+  ],
+  null
+ ],
+ "modern_plsql.old_insert_all_first": [
+  [
+   "rows 2",
+   "dyn 1",
+   "big|3|5000",
+   "big|102|500",
+   "big|103|5000",
+   "big|203|5000",
+   "mid|2|500",
+   "mid|1002|500",
+   "mid|1003|5000",
+   "mid|2003|5000",
+   "1|all 1",
+   "1|all-else",
+   "1|first-else",
+   "2|all 2",
+   "3|all 3",
+   "4|all 4",
+   "4|all-else",
+   "4|first-else",
+   "8|4"
+  ],
+  null
+ ],
+ "modern_plsql.old_insert_all_trigger_order": [
+  [
+   "BSa BSb BSa Ba1 Bb10 Ba6 Ba2 Bb20 Ba7 Aa1 Aa2 Ab10 Ab20 Aa6 Aa7 ASa ASb ASa ",
+   "BSb BSa Bb1 Ba2 Ba3 Ab1 Aa2 Aa3 ASb ASa | 3",
+   "none: BSa ASa | 0"
+  ],
+  null
+ ],
+ "modern_plsql.old_insert_all_triggers": [
+  [
+   "ta stmt",
+   "tb stmt",
+   "ta 1",
+   "tb 10",
+   "ta 2",
+   "tb 20"
+  ],
+  null
+ ],
+ "modern_plsql.old_merge_triggers": [
+  [
+   "BSI BSU BU1 AU1 BI2 BI3 AI2 AI3 ASI ASU | 3",
+   "1:new!",
+   "2:new!",
+   "3:new!",
+   "insert only: BSI BI9 AI9 ASI ",
+   "binds: BSI BSU BU2 AU2 ASI ASU | 1",
+   "2:bnd2!"
+  ],
+  null
+ ],
+ "modern_plsql.old_multiset": [
+  [
+   "4",
+   "1:2",
+   "3",
+   "member 4 3"
+  ],
+  null
+ ],
+ "modern_plsql.old_multiset_all": [
+  [
+   "2",
+   "1",
+   "2",
+   "0"
+  ],
+  null
+ ],
+ "modern_plsql.old_named_notation_in_sql_packages": [
+  [
+   "7-10-in",
+   "1-10-q|6-10-w|20"
+  ],
+  null
+ ],
+ "modern_plsql.old_nocopy_and_out": [
+  [
+   "3"
+  ],
+  null
+ ],
+ "modern_plsql.old_object_methods": [
+  [
+   "ann:15 bob:50 07",
+   "cy:99 richer poorer",
+   "cy:100",
+   "bob:1cy:99",
+   "bob:1bob:3"
+  ],
+  null
+ ],
+ "modern_plsql.old_object_type": [
+  [
+   "5 11"
+  ],
+  null
+ ],
+ "modern_plsql.old_pipelined": [
+  [
+   "10",
+   "20",
+   "30"
+  ],
+  null
+ ],
+ "modern_plsql.old_pipelined_records": [
+  [
+   "1 Ann=200,Bob=400",
+   "Bob|400",
+   "Ann|200"
+  ],
+  null
+ ],
+ "modern_plsql.old_ref_cursor_strong": [
+  [
+   "X"
+  ],
+  null
+ ],
+ "modern_plsql.old_regexp_in_plsql": [
+  [
+   "a#b# 3"
+  ],
+  null
+ ],
+ "modern_plsql.old_statement_level_rollback": [
+  [
+   "check -2290",
+   "notnull -1400",
+   "fk -2291",
+   "dup",
+   "update -2290",
+   "2|3",
+   "1"
+  ],
+  null
+ ],
+ "modern_plsql.old_table_of_collection": [
+  [
+   "6"
+  ],
+  null
+ ],
+ "modern_plsql.old_trigger_order_inserts": [
+  [
+   "ins-select: BS B1 B2 B3 A1 A2 A3 AS ",
+   "update: B11 A11 B12 A12 B13 A13 ",
+   "delete: B11 A11 B12 A12 B13 A13 ",
+   "forall: BS B1 B2 B3 A1 A2 A3 AS ",
+   "256 befores first; then A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 A",
+   "one: BS B7 A7 AS ",
+   "forall upd: B11 A11 B11 A11 B11 A11 B12 A12 B12 A12 B12 A12 B12 A12 ",
+   "forall ins-sel: BS B11 B12 A11 A12 AS BS B21 B22 A21 A22 AS BS B31 B32 A31 A32 AS ",
+   "forall save: BS B5 A5 B6 A6 AS "
+  ],
+  null
+ ],
+ "modern_plsql.old_varray_and_nested_methods": [
+  [
+   "3 3 2 3 n"
+  ],
+  null
+ ],
+ "numbers.abs_sign": [
+  [
+   "3-10"
+  ],
+  null
+ ],
+ "numbers.big_number": [
+  [
+   "123456789012345678900"
+  ],
+  null
+ ],
+ "numbers.bitand_val": [
+  [
+   "8"
+  ],
+  null
+ ],
+ "numbers.ceil_floor": [
+  [
+   "-1,-2"
+  ],
+  null
+ ],
+ "numbers.division": [
+  [
+   ".3333333333333333333333333333333333333333"
+  ],
+  null
+ ],
+ "numbers.division_int": [
+  [
+   "2.5"
+  ],
+  null
+ ],
+ "numbers.exp_ln": [
+  [
+   "2.7182818285 2.302585093"
+  ],
+  null
+ ],
+ "numbers.implicit_add": [
+  [
+   "7"
+  ],
+  null
+ ],
+ "numbers.implicit_concat": [
+  [
+   "12"
+  ],
+  null
+ ],
+ "numbers.log_base": [
+  [
+   "2.99999999999999999999999999999999999999"
+  ],
+  null
+ ],
+ "numbers.mod_neg": [
+  [
+   "-1"
+  ],
+  null
+ ],
+ "numbers.mod_zero": [
+  [
+   "7"
+  ],
+  null
+ ],
+ "numbers.number_compare": [
+  [
+   "number"
+  ],
+  null
+ ],
+ "numbers.power_frac": [
+  [
+   "1.41421356237309504880168872420969807855"
+  ],
+  null
+ ],
+ "numbers.remainder": [
+  [
+   "-1"
+  ],
+  null
+ ],
+ "numbers.round_digits": [
+  [
+   "123.46"
+  ],
+  null
+ ],
+ "numbers.round_half": [
+  [
+   "3"
+  ],
+  null
+ ],
+ "numbers.round_neg_digits": [
+  [
+   "1200"
+  ],
+  null
+ ],
+ "numbers.round_neg_half": [
+  [
+   "-3"
+  ],
+  null
+ ],
+ "numbers.small_number": [
+  [
+   ".3"
+  ],
+  null
+ ],
+ "numbers.sqrt_val": [
+  [
+   "1.41421356237309504880168872420969807857"
+  ],
+  null
+ ],
+ "numbers.to_char_dollar": [
+  [
+   "  $12.30"
+  ],
+  null
+ ],
+ "numbers.to_char_fm": [
+  [
+   "12.3"
+  ],
+  null
+ ],
+ "numbers.to_char_leading": [
+  [
+   ".5"
+  ],
+  null
+ ],
+ "numbers.to_char_mask": [
+  [
+   " 1,234.50"
+  ],
+  null
+ ],
+ "numbers.to_char_neg_mask": [
+  [
+   " -12.30"
+  ],
+  null
+ ],
+ "numbers.to_char_num": [
+  [
+   "1234.5"
+  ],
+  null
+ ],
+ "numbers.to_char_overflow": [
+  [
+   "####"
+  ],
+  null
+ ],
+ "numbers.to_char_sci": [
+  [
+   "  1.23E+04"
+  ],
+  null
+ ],
+ "numbers.to_char_zero": [
+  [
+   " 0.50"
+  ],
+  null
+ ],
+ "numbers.to_number_fmt": [
+  [
+   "1234.5"
+  ],
+  null
+ ],
+ "numbers.to_number_text": [
+  [
+   "42"
+  ],
+  null
+ ],
+ "numbers.trunc_neg": [
+  [
+   "-7"
+  ],
+  null
+ ],
+ "numbers.trunc_num": [
+  [
+   "123.7"
+  ],
+  null
+ ],
+ "owa.calendarprint_showpage": [
+  [
+   "Content-type: text/html",
+   "Content-length: 2480",
+   "",
+   "<table  border width=\"100%\">",
+   "<caption>February  2026</caption>",
+   "<th width=\"15%\">Sunday   </th>",
+   "<th width=\"15%\">Monday   </th>",
+   "<th width=\"15%\">Tuesday  </th>",
+   "<th width=\"15%\">Wednesday</th>",
+   "<th width=\"15%\">Thursday </th>",
+   "<th width=\"15%\">Friday   </th>",
+   "<th width=\"15%\">Saturday </th>",
+   "<tr>",
+   "<td valign=\"TOP\" width=\"15%\">",
+   "<i>&lt;b&gt;01&lt;&#x2F;b&gt;</i><br />",
+   "</td>",
+   "<td valign=\"TOP\" width=\"15%\">",
+   "<i>&lt;b&gt;02&lt;&#x2F;b&gt;</i><br />",
+   "</td>",
+   "<td valign=\"TOP\" width=\"15%\">",
+   "<i>&lt;b&gt;03&lt;&#x2F;b&gt;</i><br />",
+   "&#187;",
+   "demo",
+   "<br />",
+   "</td>",
+   "<td valign=\"TOP\" width=\"15%\">",
+   "<i>&lt;b&gt;04&lt;&#x2F;b&gt;</i><br />",
+   "</td>",
+   "<td valign=\"TOP\" width=\"15%\">",
+   "<i>&lt;b&gt;05&lt;&#x2F;b&gt;</i><br />",
+   "</td>",
+   "<td valign=\"TOP\" width=\"15%\">",
+   "<i>&lt;b&gt;06&lt;&#x2F;b&gt;</i><br />",
+   "</td>",
+   "<td valign=\"TOP\" width=\"15%\">",
+   "<i>&lt;b&gt;07&lt;&#x2F;b&gt;</i><br />",
+   "</td>",
+   "</tr>",
+   "<tr>",
+   "<td valign=\"TOP\" width=\"15%\">",
+   "<i>&lt;b&gt;08&lt;&#x2F;b&gt;</i><br />",
+   "</td>",
+   "<td valign=\"TOP\" width=\"15%\">",
+   "<i>&lt;b&gt;09&lt;&#x2F;b&gt;</i><br />",
+   "</td>",
+   "<td valign=\"TOP\" width=\"15%\">",
+   "<i>&lt;b&gt;10&lt;&#x2F;b&gt;</i><br />",
+   "</td>",
+   "<td valign=\"TOP\" width=\"15%\">",
+   "<i>&lt;b&gt;11&lt;&#x2F;b&gt;</i><br />",
+   "</td>",
+   "<td valign=\"TOP\" width=\"15%\">",
+   "<i>&lt;b&gt;12&lt;&#x2F;b&gt;</i><br />",
+   "</td>",
+   "<td valign=\"TOP\" width=\"15%\">",
+   "<i>&lt;b&gt;13&lt;&#x2F;b&gt;</i><br />",
+   "</td>",
+   "<td valign=\"TOP\" width=\"15%\">",
+   "<i>&lt;b&gt;14&lt;&#x2F;b&gt;</i><br />",
+   "</td>",
+   "</tr>\n<tr>\n<td valign=\"TOP\" width=\"15%\">\n<i>&lt;b&gt;15&lt;&#x2F;b&gt;</i><br />\n</td>\n<td valign=\"TOP\" width=\"15%\">\n<i>&lt;b&gt;16&lt;&#x2F;b&gt;</i><br />\n</td>\n<td valign=\"TOP\" width=\"15%\">\n<i>&lt;b&gt;17&lt;&#x2F;b&gt;</i><br />\n</td>",
+   "<td valign=\"TOP\" width=\"15%\">\n<i>&lt;b&gt;18&lt;&#x2F;b&gt;</i><br />\n</td>\n<td valign=\"TOP\" width=\"15%\">\n<i>&lt;b&gt;19&lt;&#x2F;b&gt;</i><br />\n</td>\n<td valign=\"TOP\" width=\"15%\">\n<i>&lt;b&gt;20&lt;&#x2F;b&gt;</i><br />\n</td>",
+   "<td valign=\"TOP\" width=\"15%\">\n<i>&lt;b&gt;21&lt;&#x2F;b&gt;</i><br />\n</td>\n</tr>\n<tr>\n<td valign=\"TOP\" width=\"15%\">\n<i>&lt;b&gt;22&lt;&#x2F;b&gt;</i><br />\n</td>\n<td valign=\"TOP\" width=\"15%\">\n<i>&lt;b&gt;23&lt;&#x2F;b&gt;</i><br />\n</td>",
+   "<td valign=\"TOP\" width=\"15%\">\n<i>&lt;b&gt;24&lt;&#x2F;b&gt;</i><br />\n</td>\n<td valign=\"TOP\" width=\"15%\">\n<i>&lt;b&gt;25&lt;&#x2F;b&gt;</i><br />\n</td>\n<td valign=\"TOP\" width=\"15%\">\n<i>&lt;b&gt;26&lt;&#x2F;b&gt;</i><br />\n</td>",
+   "<td valign=\"TOP\" width=\"15%\">\n<i>&lt;b&gt;27&lt;&#x2F;b&gt;</i><br />\n</td>\n<td valign=\"TOP\" width=\"15%\">\n<i>&lt;b&gt;28&lt;&#x2F;b&gt;</i><br />\n</td>\n</tr>\n</table>"
+  ],
+  null
+ ],
+ "owa.cellsprint_showpage": [
+  [
+   "Content-type: text/html",
+   "Content-length: 35",
+   "",
+   "<tr>",
+   "<td>1</td>",
+   "<td>Ann</td>",
+   "</tr>"
+  ],
+  null
+ ],
+ "owa.get_cgi_env_after_init": [
+  [
+   "[GET|]"
+  ],
+  null
+ ],
+ "owa.listprint_showpage": [
+  [
+   "Content-type: text/html",
+   "Content-length: 123",
+   "",
+   "<select name=\"p_emp\" size=\"2\">",
+   "<option value=\"1\">Ann</option>",
+   "<option selected=\"selected\" value=\"2\">Bob</option>",
+   "</select>"
+  ],
+  null
+ ],
+ "owa.mime_header_open_then_cookie_line": [
+  [
+   "Content-type: text/html; charset=utf-8",
+   "X-Extra: 1",
+   "Content-length: 5",
+   "",
+   "body"
+  ],
+  null
+ ],
+ "owa.mime_header_showpage": [
+  [
+   "Content-type: text/plain",
+   "Content-length: 3",
+   "",
+   "hi"
+  ],
+  null
+ ],
+ "owa.owa_pattern_change": [
+  [
+   "2 Hell[o] W[o]rld"
+  ],
+  null
+ ],
+ "owa.owa_text_stream": [
+  [
+   "2"
+  ],
+  null
+ ],
+ "owa.plain_page_default_header": [
+  [
+   "Content-type: text/html",
+   "Content-length: 17",
+   "",
+   "<p>plain</p>",
+   "two"
+  ],
+  null
+ ],
+ "owa.showpage_twice": [
+  [
+   "Content-type: text/html",
+   "Content-length: 2",
+   "",
+   "a"
+  ],
+  null
+ ],
+ "owa.tableprint_showpage": [
+  [
+   "Content-type: text/html",
+   "Content-length: 184",
+   "",
+   "<table  BORDER>",
+   "<tr>",
+   "<th>id</th>",
+   "<th>name</th>",
+   "</tr>",
+   "<tr>",
+   "<td align=\"left\">1</td>",
+   "<td align=\"left\">Ann</td>",
+   "</tr>",
+   "<tr>",
+   "<td align=\"left\">2</td>",
+   "<td align=\"left\">Bob</td>",
+   "</tr>",
+   "</table>"
+  ],
+  null
+ ],
+ "owa.tableprint_star_and_pre": [
+  [
+   "Content-type: text/html",
+   "Content-length: 116",
+   "",
+   "<table >",
+   "<tr>",
+   "<th>ID</th>",
+   "<th>NAME</th>",
+   "</tr>",
+   "<tr>",
+   "<td align=\"left\">1</td>",
+   "<td align=\"left\">Ann</td>",
+   "</tr>",
+   "</table>"
+  ],
+  null
+ ],
+ "plsql.assoc_array": [
+  [
+   "a=A",
+   "b=B",
+   "c=C",
+   "3 c"
+  ],
+  null
+ ],
+ "plsql.boolean_logic": [
+  [
+   "or true",
+   "not false",
+   "unknown"
+  ],
+  null
+ ],
+ "plsql.bulk_collect_forall": [
+  [
+   "3",
+   "1r1",
+   "2r2",
+   "3r3"
+  ],
+  null
+ ],
+ "plsql.case_statement_no_match": [
+  [
+   "cnf -6592"
+  ],
+  null
+ ],
+ "plsql.collection_unset_element": [
+  [
+   "ndf"
+  ],
+  null
+ ],
+ "plsql.cursor_params": [
+  [
+   "5",
+   "all 1",
+   "all 5",
+   "all 9"
+  ],
+  null
+ ],
+ "plsql.execute_immediate_into_using": [
+  [
+   "12",
+   "1"
+  ],
+  null
+ ],
+ "plsql.explicit_cursor_attrs": [
+  [
+   "1:10",
+   "2:20",
+   "final 2",
+   "closed"
+  ],
+  null
+ ],
+ "plsql.function_in_sql": [
+  [
+   "42"
+  ],
+  null
+ ],
+ "plsql.implicit_conversion_assign": [
+  [
+   "12.5 3.1 2026-03-05"
+  ],
+  null
+ ],
+ "plsql.loops_and_labels": [
+  [
+   "11",
+   "21",
+   "22",
+   "r3",
+   "r2",
+   "r1"
+  ],
+  null
+ ],
+ "plsql.named_and_default_args": [
+  [
+   "111 11 13"
+  ],
+  null
+ ],
+ "plsql.nested_table_ops": [
+  [
+   "3 1 3 4",
+   "4 9",
+   "3"
+  ],
+  null
+ ],
+ "plsql.out_params": [
+  [
+   "6 13"
+  ],
+  null
+ ],
+ "plsql.overloading": [
+  [
+   "numstr"
+  ],
+  null
+ ],
+ "plsql.package_state": [
+  [
+   "122"
+  ],
+  null
+ ],
+ "plsql.record_assign": [
+  [
+   "1x2x"
+  ],
+  null
+ ],
+ "plsql.ref_cursor_dynamic": [
+  [
+   "1a",
+   "2b"
+  ],
+  null
+ ],
+ "plsql.returning_into": [
+  [
+   "20"
+  ],
+  null
+ ],
+ "plsql.triggers_order": [
+  [
+   "before stmt",
+   "before row 10",
+   "before row 20",
+   "after row 10",
+   "after row 20",
+   "after stmt",
+   "10",
+   "20"
+  ],
+  null
+ ],
+ "plsql.update_trigger_old_new": [
+  [
+   "5->7",
+   "8"
+  ],
+  null
+ ],
+ "plsql.varray_limit": [
+  [
+   "3 2",
+   "3",
+   "-6532"
+  ],
+  null
+ ],
+ "sql.analytic_lag": [
+  [
+   "1||2|1",
+   "2|1|3|3",
+   "3|2|-1|6"
+  ],
+  null
+ ],
+ "sql.analytic_rank": [
+  [
+   "10|1|1|1",
+   "10|1|1|2",
+   "20|3|2|3"
+  ],
+  null
+ ],
+ "sql.case_in_where": [
+  [
+   "2",
+   "4"
+  ],
+  null
+ ],
+ "sql.connect_by_tree": [
+  [
+   "root|1",
+   "  kid1|2",
+   "    grand|3",
+   "  kid2|2"
+  ],
+  null
+ ],
+ "sql.decode_group": [
+  [
+   "even|2",
+   "odd|3"
+  ],
+  null
+ ],
+ "sql.group_having": [
+  [
+   "1|4|22"
+  ],
+  null
+ ],
+ "sql.in_with_null": [
+  [
+   "0"
+  ],
+  null
+ ],
+ "sql.like_escape": [
+  [
+   "y"
+  ],
+  null
+ ],
+ "sql.listagg": [
+  [
+   "a,b,c"
+  ],
+  null
+ ],
+ "sql.minus_intersect": [
+  [
+   "4"
+  ],
+  null
+ ],
+ "sql.null_ordering": [
+  [
+   "1",
+   "2",
+   ""
+  ],
+  null
+ ],
+ "sql.null_ordering_desc": [
+  [
+   "",
+   "2",
+   "1"
+  ],
+  null
+ ],
+ "sql.nvl_in_agg": [
+  [
+   "4|2|3|2"
+  ],
+  null
+ ],
+ "sql.outer_join_plus": [
+  [
+   "1|one",
+   "2|"
+  ],
+  null
+ ],
+ "sql.rownum_filter": [
+  [
+   "1",
+   "2",
+   "3"
+  ],
+  null
+ ],
+ "sql.string_compare": [
+  [
+   "exact"
+  ],
+  null
+ ],
+ "sql.sys_connect_path": [
+  [
+   "/a",
+   "/a/b"
+  ],
+  null
+ ],
+ "sql_functions.avg_fraction": [
+  [
+   "1.5"
+  ],
+  null
+ ],
+ "sql_functions.avg_whole": [
+  [
+   "2"
+  ],
+  null
+ ],
+ "sql_functions.decode_default": [
+  [
+   "other"
+  ],
+  null
+ ],
+ "sql_functions.decode_null": [
+  [
+   "matched"
+  ],
+  null
+ ],
+ "sql_functions.reverse_str": [
+  [
+   "cba"
+  ],
+  null
+ ],
+ "sql_functions.width_bucket": [
+  [
+   "5"
+  ],
+  null
+ ],
+ "strings.ascii_chr": [
+  [
+   "65B"
+  ],
+  null
+ ],
+ "strings.coalesce_many": [
+  [
+   "third"
+  ],
+  null
+ ],
+ "strings.concat_fn": [
+  [
+   "ac"
+  ],
+  null
+ ],
+ "strings.concat_null": [
+  [
+   "ab"
+  ],
+  null
+ ],
+ "strings.empty_is_null": [
+  [
+   "null"
+  ],
+  null
+ ],
+ "strings.greatest_null": [
+  [
+   "null"
+  ],
+  null
+ ],
+ "strings.greatest_str": [
+  [
+   "cherry"
+  ],
+  null
+ ],
+ "strings.initcap_words": [
+  [
+   "Hello World O'Brien"
+  ],
+  null
+ ],
+ "strings.instr_back": [
+  [
+   "6"
+  ],
+  null
+ ],
+ "strings.instr_back_nth": [
+  [
+   "4"
+  ],
+  null
+ ],
+ "strings.instr_nth": [
+  [
+   "4"
+  ],
+  null
+ ],
+ "strings.least_num": [
+  [
+   "3"
+  ],
+  null
+ ],
+ "strings.length_empty": [
+  [
+   "null"
+  ],
+  null
+ ],
+ "strings.lpad_cut": [
+  [
+   "abc"
+  ],
+  null
+ ],
+ "strings.lpad_fill": [
+  [
+   "0007"
+  ],
+  null
+ ],
+ "strings.ltrim_set": [
+  [
+   "abc"
+  ],
+  null
+ ],
+ "strings.nullif_same": [
+  [
+   "null"
+  ],
+  null
+ ],
+ "strings.nvl2_null": [
+  [
+   "no"
+  ],
+  null
+ ],
+ "strings.regexp_backref": [
+  [
+   "Smith, John"
+  ],
+  null
+ ],
+ "strings.regexp_count": [
+  [
+   "2"
+  ],
+  null
+ ],
+ "strings.regexp_instr": [
+  [
+   "8"
+  ],
+  null
+ ],
+ "strings.regexp_like": [
+  [
+   "y"
+  ],
+  null
+ ],
+ "strings.regexp_replace": [
+  [
+   "a#b#c#"
+  ],
+  null
+ ],
+ "strings.regexp_substr": [
+  [
+   "456"
+  ],
+  null
+ ],
+ "strings.replace_null": [
+  [
+   "acac"
+  ],
+  null
+ ],
+ "strings.replace_with": [
+  [
+   "aXYcaXYc"
+  ],
+  null
+ ],
+ "strings.rpad_multi": [
+  [
+   "xababa"
+  ],
+  null
+ ],
+ "strings.rtrim_set": [
+  [
+   "abc"
+  ],
+  null
+ ],
+ "strings.soundex": [
+  [
+   "R163"
+  ],
+  null
+ ],
+ "strings.substr_neg": [
+  [
+   "de"
+  ],
+  null
+ ],
+ "strings.substr_past": [
+  [
+   "null"
+  ],
+  null
+ ],
+ "strings.substr_zero": [
+  [
+   "ab"
+  ],
+  null
+ ],
+ "strings.translate_drop": [
+  [
+   "Abc"
+  ],
+  null
+ ],
+ "strings.trim_both": [
+  [
+   "[x]"
+  ],
+  null
+ ],
+ "strings.trim_char": [
+  [
+   "a"
+  ],
+  null
+ ],
+ "strings.upper_lower": [
+  [
+   "MIXEDmixed"
+  ],
+  null
+ ]
+}

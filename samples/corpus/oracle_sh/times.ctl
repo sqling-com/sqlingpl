@@ -1,0 +1,45 @@
+OPTIONS (SKIP=1)
+LOAD DATA
+INFILE 'times.csv'
+APPEND
+INTO TABLE times
+FIELDS TERMINATED BY ',' OPTIONALLY ENCLOSED BY '"'
+TRAILING NULLCOLS
+(time_id DATE "YYYY-MM-DD",
+ day_name,
+ day_number_in_week,
+ day_number_in_month,
+ calendar_week_number,
+ fiscal_week_number,
+ week_ending_day DATE "YYYY-MM-DD",
+ week_ending_day_id,
+ calendar_month_number,
+ fiscal_month_number,
+ calendar_month_desc,
+ calendar_month_id,
+ fiscal_month_desc,
+ fiscal_month_id,
+ days_in_cal_month,
+ days_in_fis_month,
+ end_of_cal_month DATE "YYYY-MM-DD",
+ end_of_fis_month DATE "YYYY-MM-DD",
+ calendar_month_name,
+ fiscal_month_name,
+ calendar_quarter_desc,
+ calendar_quarter_id,
+ fiscal_quarter_desc,
+ fiscal_quarter_id,
+ days_in_cal_quarter,
+ days_in_fis_quarter,
+ end_of_cal_quarter DATE "YYYY-MM-DD",
+ end_of_fis_quarter DATE "YYYY-MM-DD",
+ calendar_quarter_number,
+ fiscal_quarter_number,
+ calendar_year,
+ calendar_year_id,
+ fiscal_year,
+ fiscal_year_id,
+ days_in_cal_year,
+ days_in_fis_year,
+ end_of_cal_year DATE "YYYY-MM-DD",
+ end_of_fis_year DATE "YYYY-MM-DD")

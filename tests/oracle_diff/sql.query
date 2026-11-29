@@ -1,0 +1,18 @@
+# SQL that sqlingpl rewrites or emulates
+rownum_filter     | SELECT n FROM (SELECT level n FROM dual CONNECT BY level <= 10) WHERE ROWNUM <= 3
+connect_by_tree   | SELECT LPAD(' ', 2*(level-1)) || x, level FROM (SELECT 1 id, NULL pid, 'root' x FROM dual UNION ALL SELECT 2, 1, 'kid1' FROM dual UNION ALL SELECT 3, 1, 'kid2' FROM dual UNION ALL SELECT 4, 2, 'grand' FROM dual) START WITH pid IS NULL CONNECT BY PRIOR id = pid ORDER SIBLINGS BY x
+sys_connect_path  | SELECT SYS_CONNECT_BY_PATH(x, '/') FROM (SELECT 1 id, NULL pid, 'a' x FROM dual UNION ALL SELECT 2, 1, 'b' FROM dual) START WITH pid IS NULL CONNECT BY PRIOR id = pid
+outer_join_plus   | SELECT a.k, b.v FROM (SELECT 1 k FROM dual UNION ALL SELECT 2 FROM dual) a, (SELECT 1 k, 'one' v FROM dual) b WHERE a.k = b.k (+) ORDER BY a.k
+analytic_rank     | SELECT v, RANK() OVER (ORDER BY v), DENSE_RANK() OVER (ORDER BY v), ROW_NUMBER() OVER (ORDER BY v, r) FROM (SELECT 10 v, 1 r FROM dual UNION ALL SELECT 10, 2 FROM dual UNION ALL SELECT 20, 3 FROM dual) ORDER BY 4
+analytic_lag      | SELECT n, LAG(n) OVER (ORDER BY n), LEAD(n, 1, -1) OVER (ORDER BY n), SUM(n) OVER (ORDER BY n) FROM (SELECT level n FROM dual CONNECT BY level <= 3) ORDER BY n
+listagg           | SELECT LISTAGG(x, ',') WITHIN GROUP (ORDER BY x) FROM (SELECT 'b' x FROM dual UNION ALL SELECT 'a' FROM dual UNION ALL SELECT 'c' FROM dual)
+group_having      | SELECT MOD(level, 3), COUNT(*), SUM(level) FROM dual CONNECT BY level <= 10 GROUP BY MOD(level, 3) HAVING COUNT(*) > 3 ORDER BY 1
+null_ordering     | SELECT n FROM (SELECT 2 n FROM dual UNION ALL SELECT NULL FROM dual UNION ALL SELECT 1 FROM dual) ORDER BY n
+null_ordering_desc| SELECT n FROM (SELECT 2 n FROM dual UNION ALL SELECT NULL FROM dual UNION ALL SELECT 1 FROM dual) ORDER BY n DESC
+minus_intersect   | SELECT level FROM dual CONNECT BY level <= 5 MINUS SELECT level FROM dual CONNECT BY level <= 2 INTERSECT SELECT 4 FROM dual
+case_in_where     | SELECT n FROM (SELECT level n FROM dual CONNECT BY level <= 5) WHERE CASE WHEN MOD(n, 2) = 0 THEN 1 END = 1 ORDER BY n
+decode_group      | SELECT DECODE(MOD(level, 2), 0, 'even', 'odd'), COUNT(*) FROM dual CONNECT BY level <= 5 GROUP BY DECODE(MOD(level, 2), 0, 'even', 'odd') ORDER BY 1
+nvl_in_agg        | SELECT SUM(NVL(n, 0)), COUNT(n), COUNT(*), AVG(n) FROM (SELECT 1 n FROM dual UNION ALL SELECT NULL FROM dual UNION ALL SELECT 3 FROM dual)
+string_compare    | SELECT CASE WHEN 'a ' = 'a' THEN 'blank-padded' ELSE 'exact' END FROM dual
+in_with_null      | SELECT COUNT(*) FROM dual WHERE 1 NOT IN (2, NULL)
+like_escape       | SELECT CASE WHEN '50%' LIKE '50\%' ESCAPE '\' THEN 'y' ELSE 'n' END FROM dual
