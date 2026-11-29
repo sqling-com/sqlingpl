@@ -1,0 +1,118 @@
+{
+  "name": "sqlingpl",
+  "displayName": "SQLing Engine: Run PL/SQL",
+  "description": "Run Oracle PL/SQL scripts from VS Code without Oracle — on SQLite, DuckDB, Postgres or MariaDB, through the open-source sqlingpl engine.",
+  "version": "0.1.0",
+  "publisher": "sqling",
+  "license": "MIT",
+  "icon": "icon.png",
+  "homepage": "https://sqling.com/plsql-engine/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sqling-com/sqlingpl",
+    "directory": "vscode"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["Programming Languages", "Other"],
+  "keywords": ["plsql", "pl/sql", "oracle", "sql", "sqlite", "duckdb", "postgres", "mariadb", "sqlplus"],
+  "main": "./src/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "commands": [
+      {
+        "command": "sqlingpl.run",
+        "title": "Run PL/SQL (selection or file)",
+        "category": "SQLing",
+        "icon": "$(play)"
+      },
+      {
+        "command": "sqlingpl.runFile",
+        "title": "Run PL/SQL File",
+        "category": "SQLing"
+      },
+      {
+        "command": "sqlingpl.stop",
+        "title": "Stop",
+        "category": "SQLing",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "sqlingpl.install",
+        "title": "Install or Update sqlingpl (pip)",
+        "category": "SQLing"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "sqlingpl.run",
+        "key": "ctrl+alt+r",
+        "mac": "cmd+alt+r",
+        "when": "editorTextFocus && (editorLangId == sql || editorLangId == plsql || editorLangId == oraclesql || resourceExtname =~ /^\\.(pls|plb|pks|pkb|pkg|prc|fnc|trg|sql)$/i)"
+      }
+    ],
+    "menus": {
+      "editor/title/run": [
+        {
+          "command": "sqlingpl.run",
+          "when": "editorLangId == sql || editorLangId == plsql || editorLangId == oraclesql || resourceExtname =~ /^\\.(pls|plb|pks|pkb|pkg|prc|fnc|trg|sql)$/i",
+          "group": "navigation"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "sqlingpl.run",
+          "when": "editorLangId == sql || editorLangId == plsql || editorLangId == oraclesql || resourceExtname =~ /^\\.(pls|plb|pks|pkb|pkg|prc|fnc|trg|sql)$/i",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "SQLing",
+      "properties": {
+        "sqlingpl.database": {
+          "type": "string",
+          "default": ":memory:",
+          "markdownDescription": "The database to run against. `:memory:` starts empty every run. A file such as `app.sqlite` or `app.duckdb` keeps tables and stored code between runs; a relative path is from the workspace folder. A server: `postgresql://user@host/db` or `mariadb://user@host/db`."
+        },
+        "sqlingpl.engine": {
+          "type": "string",
+          "enum": ["", "sqlite", "duckdb", "postgres", "mariadb", "oracle"],
+          "enumDescriptions": ["Chosen from the database (SQLite for a file)", "SQLite", "DuckDB (pip install \"sqlingpl[duckdb]\")", "Postgres (pip install \"sqlingpl[postgres]\")", "MariaDB (pip install \"sqlingpl[mariadb]\")", "An Oracle database you already have (pip install \"sqlingpl[oracle]\")"],
+          "default": "",
+          "description": "The database engine. Leave empty to let sqlingpl choose."
+        },
+        "sqlingpl.serverOutput": {
+          "type": "boolean",
+          "default": true,
+          "description": "Start with SERVEROUTPUT ON, so DBMS_OUTPUT prints without SET SERVEROUTPUT ON."
+        },
+        "sqlingpl.command": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "How to start sqlingpl. Leave empty to find it: the `sqlingpl` command, then the Python interpreter selected in VS Code with `-m sqlingpl`. Set it when neither works, e.g. `C:\\Python312\\python.exe -m sqlingpl`."
+        },
+        "sqlingpl.extraArgs": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "markdownDescription": "More command-line arguments, e.g. `[\"--attach\", \"hr=hr.sqlite\"]`."
+        },
+        "sqlingpl.clearOutput": {
+          "type": "boolean",
+          "default": true,
+          "description": "Clear the SQLing output panel before each run."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test test/run.test.js",
+    "test:vscode": "node test/runTest.js",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@vscode/test-electron": "^2.4.1"
+  }
+}

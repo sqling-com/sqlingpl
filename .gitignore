@@ -20,3 +20,11 @@ dist/
 /report.lst
 *.resubmit.sql
 
+# The VS Code extension (vscode/): its packages, the VS Code the tests
+# download, built .vsix files and what the fixtures write.
+vscode/node_modules/
+vscode/.vscode-test/
+vscode/*.vsix
+vscode/test/fixture/*.sqlite
+vscode/test/fixture/*_system.db
+vscode/test/fixture/.vscode/
