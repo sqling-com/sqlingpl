@@ -5,7 +5,17 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "sqlingpl"
 version = "0.1.0"
-description = "A PL/SQL interpreter over SQLite and DuckDB"
+description = "Run Oracle PL/SQL without Oracle: an interpreter over SQLite, DuckDB, Postgres and MariaDB"
+authors = [{name = "Data Design Group, Inc."}]
+keywords = ["plsql", "pl/sql", "oracle", "sqlite", "duckdb", "postgres", "mariadb", "interpreter", "sqlplus"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: SQL",
+    "Topic :: Database",
+    "Topic :: Software Development :: Interpreters",
+]
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
@@ -21,6 +31,8 @@ duckdb = ["duckdb>=0.9", "numpy"]
 # psycopg 3 is the Postgres driver. Binary wheels avoid the local libpq build,
 # which is what most callers want; a source install can drop the [binary].
 postgres = ["psycopg[binary]>=3.1"]
+# PyMySQL is pure Python, so the MariaDB engine adds no build step.
+mariadb = ["pymysql>=1.0"]
 # python-oracledb in thin mode: it speaks Oracle's protocol itself, so there
 # are no Oracle client libraries to install alongside it.
 oracle = ["oracledb>=2.0"]
@@ -31,6 +43,11 @@ oracle = ["oracledb>=2.0"]
 # that needs ENCRYPT installs this extra.
 crypto = ["cryptography>=41"]
 dev = ["pytest>=7"]
+
+[project.urls]
+Homepage = "https://sqling.com/plsql-engine/"
+Source = "https://github.com/sqling-com/sqlingpl"
+Playground = "https://sqling.com/tools/plsql-playground.html"
 
 [project.scripts]
 # The Python package is ``sqlingpl``; the main command on the user's

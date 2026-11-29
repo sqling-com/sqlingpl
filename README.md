@@ -40,8 +40,24 @@ $ sqlingpl -d shop.sqlite shop.sql
 ## Install
 
 ```console
-$ pip install -e .            # SQLite only; nothing else required
-$ pip install -e '.[duckdb]'  # add the DuckDB engine (duckdb + numpy)
+$ pip install sqlingpl                # SQLite only; nothing else required
+$ pip install "sqlingpl[duckdb]"      # add the DuckDB engine (duckdb + numpy)
+$ pip install "sqlingpl[postgres]"    # add the Postgres engine (psycopg)
+$ pip install "sqlingpl[mariadb]"     # add the MariaDB engine (PyMySQL)
+```
+
+That puts the `sqlingpl` command on your PATH (`sqling` is the same command).
+To try it without installing anything, use the
+[PL/SQL Playground](https://sqling.com/tools/plsql-playground.html) in your
+browser.
+
+To work on the code itself, install from a checkout instead; `-e` makes the
+install follow your edits:
+
+```console
+$ git clone https://github.com/sqling-com/sqlingpl
+$ cd sqlingpl
+$ pip install -e '.[dev]'
 ```
 
 Python 3.9 or newer.
@@ -57,7 +73,7 @@ python sqlingpl script.sql          run a script
 python -m sqlingpl                  the same, as a module
 ```
 
-After `pip install -e .` it is on your PATH, and works from any directory:
+After `pip install sqlingpl` it is on your PATH, and works from any directory:
 
 Inside a session, `@file`, `@@file` and `START file` run another script;
 `@@` resolves relative to the calling script, `@` tries the working directory
@@ -148,7 +164,7 @@ Backends: `sqlite`, `duckdb`, `postgres`, `mariadb`.
 
 ## Using sqlingpl as a library
 
-Install it into your project (`pip install -e /path/to/sqlingpl`, or add it to
+Install it into your project (`pip install sqlingpl`, or add `sqlingpl` to
 your requirements) and import `Interpreter`:
 
 ```python
@@ -1861,7 +1877,7 @@ DuckDB's Python UDF machinery requires numpy. Without it, `NVL`, `NVL2`,
 anything else raises a message that says why rather than a raw catalog error.
 
 ```console
-$ pip install -e '.[duckdb]'   # pulls in duckdb and numpy
+$ pip install "sqlingpl[duckdb]"   # pulls in duckdb and numpy
 ```
 
 ## Running against Oracle
@@ -1871,7 +1887,7 @@ Oracle. This one is the opposite case, and it is the one a customer asks for
 first: stop paying for the middleware, keep the database.
 
 ```console
-$ pip install oracledb
+$ pip install "sqlingpl[oracle]"
 $ sqlingpl -e oracle -d scott/tiger@dbhost:1521/ORCLPDB1
 sqling 0.1.0 -- PL/SQL on SQLite, DuckDB, Postgres, MariaDB and Oracle
 Engine:   Oracle Database 19.21.0.0.0
