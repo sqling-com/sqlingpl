@@ -52,3 +52,9 @@ test("a Python without sqlingpl is recognised", () => {
     assert.ok(run.missingModule("/usr/bin/python3: No module named sqlingpl"));
     assert.ok(!run.missingModule("ORA-00942: table or view does not exist"));
 });
+
+test("a shell's own word for a missing command", () => {
+    assert.ok(run.shellNotFound("'no-such' is not recognized as an internal or external command,"));
+    assert.ok(run.shellNotFound("/bin/sh: no-such: command not found"));
+    assert.ok(!run.shellNotFound("ORA-00942: table or view does not exist"));
+});

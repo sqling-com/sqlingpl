@@ -64,4 +64,10 @@ function missingModule(text) {
     return /No module named '?sqlingpl'?/.test(String(text));
 }
 
-module.exports = { ENGINES, resolveDatabase, buildArgs, candidates, parseErrors, missingModule };
+// What a shell prints when the command it was given does not exist.
+function shellNotFound(text) {
+    return /is not recognized as an internal or external command|: (command )?not found|No such file or directory/i
+        .test(String(text));
+}
+
+module.exports = { ENGINES, resolveDatabase, buildArgs, candidates, parseErrors, missingModule, shellNotFound };

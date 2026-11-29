@@ -160,8 +160,12 @@ function spawnOnce(attempt, args, cwd, input) {
         });
         child.on("close", (code, signal) => {
             if (current === child) current = null;
-            // A shell reports a missing command as 127 (sh) or 9009 (cmd.exe).
-            if (attempt.shell && (code === 127 || code === 9009)) { resolve({ notFound: true, stdout, stderr }); return; }
+            // A shell reports a missing command in its own words: 127 from sh,
+            // and from cmd.exe "is not recognized" with an exit code that varies.
+            if (attempt.shell && (code === 127 || code === 9009 || run.shellNotFound(stderr))) {
+                resolve({ notFound: true, stdout, stderr });
+                return;
+            }
             resolve({ code, signal, stdout, stderr });
         });
         if (input !== null) child.stdin.end(input);
