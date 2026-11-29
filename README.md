@@ -62,6 +62,13 @@ $ pip install -e '.[dev]'
 
 Python 3.9 or newer.
 
+### In VS Code
+
+Download [sqlingpl-vscode.vsix](https://github.com/sqling-com/sqlingpl/releases/latest/download/sqlingpl-vscode.vsix) and install it in VS Code
+(Extensions view → **…** → **Install from VSIX…**). Then open a `.sql` file
+and press **Ctrl+Alt+R** (**Cmd+Alt+R** on a Mac) to run it, or the selected
+part of it. See [vscode/README.md](vscode/README.md).
+
 ## Running
 
 sqlingpl is a package, not a single file, so there is no `sqlingpl.py`. Run the

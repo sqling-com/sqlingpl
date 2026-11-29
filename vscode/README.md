@@ -26,6 +26,13 @@ Gizmo $99.50
 ✓ done in 0.3s
 ```
 
+## Install
+
+1. Download [sqlingpl-vscode.vsix](https://github.com/sqling-com/sqlingpl/releases/latest/download/sqlingpl-vscode.vsix).
+2. In VS Code, open the Extensions view, click **…** at its top, choose
+   **Install from VSIX…** and pick the file. Or, from a terminal:
+   `code --install-extension sqlingpl-vscode.vsix`
+
 ## Requirements
 
 Python 3.9 or newer and the engine:
