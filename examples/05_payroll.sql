@@ -1,7 +1,7 @@
 -- A small, self-contained payroll run.
 --
---     dbplsql examples/05_payroll.sql              -- in-memory, throwaway
---     dbplsql -d payroll.db examples/05_payroll.sql -- persists to a file
+--     sqlingpl examples/05_payroll.sql              -- in-memory, throwaway
+--     sqlingpl -d payroll.sqlite examples/05_payroll.sql -- persists to a file
 --
 SET SERVEROUTPUT ON
 

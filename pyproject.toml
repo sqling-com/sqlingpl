@@ -36,8 +36,10 @@ dev = ["pytest>=7"]
 # The Python package is ``sqlingpl``; the main command on the user's
 # PATH is ``sqling`` to match the public brand.  ``sqling-sqlldr`` is
 # the standalone bulk-loader entry point, Oracle-sqlldr-shaped so
-# migrated scripts can keep their invocation line intact.
+# migrated scripts can keep their invocation line intact.  ``sqlingpl`` is
+# the same command under the package's own name, the one the README uses.
 sqling = "sqlingpl.cli:main"
+sqlingpl = "sqlingpl.cli:main"
 sqling-sqlldr = "sqlingpl.sqlldr:main"
 
 [tool.setuptools.packages.find]

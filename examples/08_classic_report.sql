@@ -1,6 +1,6 @@
 -- The classic SQL*Plus report: COLUMN, BREAK, COMPUTE, TTITLE, BTITLE.
 --
---     dbplsql -d hr.db examples/08_classic_report.sql
+--     sqlingpl -d hr.sqlite examples/08_classic_report.sql
 --
 -- These five commands are a formatting language of their own.  Between them
 -- they turn a flat result set into a paginated report with headings, grouped

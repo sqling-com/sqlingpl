@@ -2,8 +2,8 @@
 -- package below was compiled by 03_stored.sql and read back out of the
 -- database file.
 --
---     dbplsql -d shop.db examples/03_stored.sql
---     dbplsql -d shop.db examples/04_use_stored.sql
+--     sqlingpl -d shop.sqlite examples/03_stored.sql
+--     sqlingpl -d shop.sqlite examples/04_use_stored.sql
 SET SERVEROUTPUT ON
 
 PROMPT === Calling code stored by an earlier session ===

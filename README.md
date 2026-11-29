@@ -1,15 +1,12 @@
 # sqlingpl
 
-A PL/SQL interpreter that runs on top of SQLite, DuckDB, Postgres, MariaDB —
-or Oracle itself.
+A PL/SQL interpreter that runs on top of SQLite, DuckDB, Postgres or MariaDB.
 
 Write procedures, functions, packages, anonymous blocks, cursors, exception
-handlers and collections — the Oracle way — against an ordinary `.db` file. No
+handlers and collections — the Oracle way — against an ordinary SQLite file. No
 Oracle installation, no server, no dependencies beyond the standard library.
 Point the same code at a Postgres or MariaDB server and the engine translates
-the dialect on the way; point it at Oracle and nothing is translated, because
-there is nothing to translate it into (see [Running against
-Oracle](#running-against-oracle)).
+the dialect on the way.
 
 ```sql
 -- shop.sql
@@ -37,7 +34,7 @@ END;
 ```
 
 ```console
-$ sqlingpl -d shop.db shop.sql
+$ sqlingpl -d shop.sqlite shop.sql
 ```
 
 ## Install
@@ -69,8 +66,8 @@ first. Words after the name become the script's `&1`, `&2`, …
 ```console
 sqlingpl                            start the REPL (in-memory database)
 sqlingpl script.sql                 run a script against an in-memory database
-sqlingpl -d app.db script.sql       run against a file — stored code persists
-sqlingpl -d app.db -e duckdb        use DuckDB instead of SQLite
+sqlingpl -d app.sqlite script.sql   run against a file — stored code persists
+sqlingpl -d app.duckdb -e duckdb    use DuckDB instead of SQLite
 sqlingpl -c "BEGIN NULL; END;"      run one statement
 cat script.sql | sqlingpl -         read from standard input
 ```
@@ -96,10 +93,10 @@ SQL> PRINT <TAB>              -> lists your bind variables
 The REPL opens by saying what it is connected to:
 
 ```console
-$ sqlingpl -d shop.db
+$ sqlingpl -d shop.sqlite
 sqlingpl 0.1.0 -- PL/SQL on SQLite and DuckDB
 Engine:   SQLite 3.51.0
-Database: /Users/you/shop.db
+Database: /Users/you/shop.sqlite
 Type HELP for commands, EXIT to quit.  End a PL/SQL block with "/".
 SQL> SELECT COUNT(*) FROM product;
 SQL> BEGIN DBMS_OUTPUT.PUT_LINE(SYSDATE); END;
@@ -157,7 +154,7 @@ your requirements) and import `Interpreter`:
 ```python
 from sqlingpl import Interpreter
 
-with Interpreter(database="app.db", capture_output=True) as db:
+with Interpreter(database="app.sqlite", capture_output=True) as db:
     db.run_source(open("procs.sql").read())
 
     total = db.call("line_total", 3, 19.99)        # -> Decimal("59.97")
@@ -207,7 +204,7 @@ it did not open:
 import sqlite3
 from sqlingpl import Interpreter
 
-conn = sqlite3.connect("app.db")            # your application's connection
+conn = sqlite3.connect("app.sqlite")        # your application's connection
 db = Interpreter(connection=conn)           # engine is detected from it
 db.run_source("BEGIN refresh_totals; END;\n/\n")
 db.close()                                  # conn stays open and usable
@@ -559,7 +556,7 @@ PROCEDURE GIVE_RAISE
 ```
 
 On a package it lists every subprogram with its signature. That matters more
-here than in SQL\*Plus: stored code lives in the `.db` file, so a session is
+here than in SQL\*Plus: stored code lives in the database, so a session is
 often looking at code it did not write.
 
 `INFO` (SQLcl's richer form) adds the table's constraints and indexes, or a
@@ -772,7 +769,7 @@ SELECT ename FROM emp WHERE deptno = &dept AND &filter;
 Positional parameters come from the command line or from `@`:
 
 ```console
-$ sqlingpl -d hr.db report.sql 10 SALES     # &1 is 10, &2 is SALES
+$ sqlingpl -d hr.sqlite report.sql 10 SALES   # &1 is 10, &2 is SALES
 SQL> @report.sql 10 SALES
 ```
 
@@ -799,12 +796,12 @@ SPOOL OFF
 
 `CREATE OR REPLACE PROCEDURE`, `FUNCTION`, `PACKAGE` and `PACKAGE BODY` write
 their source into a `sqlingpl_source` table inside the SQLite or DuckDB file.
-A unit compiled in one session is callable from the next, and the `.db` file
+A unit compiled in one session is callable from the next, and the database
 carries its own code the way an Oracle schema does:
 
 ```console
-$ sqlingpl -d shop.db examples/03_stored.sql    # defines shop package
-$ sqlingpl -d shop.db examples/04_use_stored.sql # calls it, defines nothing
+$ sqlingpl -d shop.sqlite examples/03_stored.sql    # defines shop package
+$ sqlingpl -d shop.sqlite examples/04_use_stored.sql # calls it, defines nothing
 ```
 
 `SHOW OBJECTS` lists what is stored; `DROP PROCEDURE|FUNCTION|PACKAGE` removes it.
@@ -1049,7 +1046,7 @@ In Oracle a schema is simply *there*, and a script that says `hr.employees`
 expects it to be. So it is here: name a schema and it comes into being.
 
 ```console
-$ sqlingpl -d app.db
+$ sqlingpl -d app.sqlite
 SQL> CREATE TABLE hr.employees  (id INTEGER, name VARCHAR2(20));
 Schema HR created.
 SQL> CREATE TABLE abc.employees (id INTEGER, name VARCHAR2(20));
@@ -1063,7 +1060,7 @@ SQL> SELECT owner, table_name FROM all_tables WHERE table_name = 'EMPLOYEES';
 No setup, and the two are genuinely separate: `hr.employees` and
 `abc.employees` are different tables, with stored code qualified the same way.
 On DuckDB a schema is made with `CREATE SCHEMA`; on SQLite it becomes a file
-beside the database (`app.db` → `hr.db`), attached for the session and
+beside the database (`app.sqlite` → `app_hr.db`), attached for the session and
 re-attached automatically the next time it is named. `SET AUTOSCHEMA OFF`
 turns this off and restores the plain "no such schema" error.
 
@@ -1081,7 +1078,7 @@ SELECT * FROM hr.emp JOIN payroll.run ON ...;
 SQLite has none, and uses one file per schema, attached under a name:
 
 ```sql
-ATTACH DATABASE '/data/hr.db' AS hr;
+ATTACH DATABASE '/data/hr.sqlite' AS hr;
 SELECT * FROM hr.emp;
 ```
 
@@ -1095,12 +1092,12 @@ sees nothing until it attaches again. Naming them at startup saves an
 application replaying that on every connection it takes from a pool:
 
 ```console
-$ sqlingpl -d app.db --attach hr=/data/hr.db --attach payroll=/data/pay.db
+$ sqlingpl -d app.sqlite --attach hr=/data/hr.sqlite --attach payroll=/data/pay.sqlite
 SQL> SELECT e.name, r.amount FROM hr.emp e JOIN payroll.run r ON r.id = e.id;
 ```
 
 ```python
-Interpreter(database="app.db", attach={"hr": "/data/hr.db"})
+Interpreter(database="app.sqlite", attach={"hr": "/data/hr.sqlite"})
 ```
 
 They are re-attached after a `CONNECT`, since that replaces the connection
@@ -1108,9 +1105,9 @@ they were living on, and recorded in the register so that later sessions
 need no `--attach` at all:
 
 ```console
-$ sqlingpl -d app.db --attach hr=/data/legacy.db     # once
+$ sqlingpl -d app.sqlite --attach hr=/data/legacy.sqlite   # once
 Schema HR created.
-$ sqlingpl -d app.db                                  # every session after
+$ sqlingpl -d app.sqlite                                  # every session after
 SQL> SELECT COUNT(*) FROM hr.employees;
 ```
 
@@ -1192,11 +1189,11 @@ Your database holds your data. The stored program source, comments,
 sequences and the schema register live apart from it:
 
 ```
-app.db              emp, orders, ..., dual    your tables, plus DUAL
+app.sqlite      emp, orders, ..., dual    your tables, plus DUAL
 app_system.db       sqlingpl_source, sqlingpl_comment, sqlingpl_sequence,
                     sqlingpl_schema, sqlingpl_dictionary, dual, and the
                     dictionary views
-hr.db               employees, dual           a schema's data, plus DUAL
+app_hr.db           employees, dual           a schema's data, plus DUAL
 ```
 
 `DUAL` is the one thing the interpreter does put in your database, and in
@@ -1745,8 +1742,8 @@ COMMENT ON TABLE  emp     IS NULL;          -- takes it back
 
 Neither engine can be left to do this. SQLite has no `COMMENT` statement at
 all; DuckDB has one, but keeps the text where Oracle's dictionary views
-cannot reach it. Both are intercepted, and the text is stored in the `.db`
-file beside the stored program source — so a comment survives into the next
+cannot reach it. Both are intercepted, and the text is stored in the database
+beside the stored program source — so a comment survives into the next
 session, and a script behaves identically whichever engine it runs on.
 
 Read them back the way an Oracle script would:
@@ -2039,10 +2036,10 @@ whole suite runs against both engines; one test is skipped per engine for the
 ```console
 $ sqlingpl examples/01_tour.sql               # the language
 $ sqlingpl examples/02_database.sql           # SQL, cursors, transactions
-$ sqlingpl -d shop.db examples/03_stored.sql  # stored procedures and a package
-$ sqlingpl -d shop.db examples/04_use_stored.sql   # calling them next session
+$ sqlingpl -d shop.sqlite examples/03_stored.sql  # stored procedures and a package
+$ sqlingpl -d shop.sqlite examples/04_use_stored.sql   # calling them next session
 $ sqlingpl examples/05_payroll.sql            # a payroll run, end to end
-$ sqlingpl -d hr.db examples/06_report.sql 10  # parameterised, spooled report
+$ sqlingpl -d hr.sqlite examples/06_report.sql 10  # parameterised, spooled report
 $ cd examples && sqlingpl 07_import_export.sql # LOAD, SQLFORMAT and SPOOL
 $ sqlingpl examples/08_classic_report.sql     # COLUMN, BREAK, COMPUTE, TTITLE
 $ cd examples && sqlingpl -e duckdb 09_duckdb_files.sql  # query CSV/JSON/Parquet in place

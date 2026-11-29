@@ -1,7 +1,7 @@
 -- Stored program units.  Run against a FILE database so they persist:
 --
---     dbplsql -d shop.db examples/03_stored.sql
---     dbplsql -d shop.db examples/04_use_stored.sql
+--     sqlingpl -d shop.sqlite examples/03_stored.sql
+--     sqlingpl -d shop.sqlite examples/04_use_stored.sql
 --
 -- The second script never defines anything: it calls what this one left behind
 -- in the database file.

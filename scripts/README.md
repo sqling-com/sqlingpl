@@ -32,4 +32,4 @@ Usage:
 
 Then feed the output through the CLI:
 
-    sqling --engine sqlite --database app.db shortened.ddl
+    sqling --engine sqlite --database app.sqlite shortened.ddl

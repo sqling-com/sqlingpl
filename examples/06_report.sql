@@ -1,7 +1,7 @@
 -- A parameterised, spooled report.
 --
---     dbplsql -d hr.db examples/06_report.sql 10        -- &1 is the department
---     dbplsql -d hr.db examples/06_report.sql           -- prompts for it
+--     sqlingpl -d hr.sqlite examples/06_report.sql 10        -- &1 is the department
+--     sqlingpl -d hr.sqlite examples/06_report.sql           -- prompts for it
 --
 -- Writes to the terminal and to report.lst at the same time.
 SET FEEDBACK OFF
