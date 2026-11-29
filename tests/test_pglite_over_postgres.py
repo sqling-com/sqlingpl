@@ -97,3 +97,22 @@ DELETE FROM t1;
 SELECT op FROM aud ORDER BY op;
 """)
     assert "| DELETE |" in text and "| UPDATE |" in text
+
+
+def test_a_number_field_of_a_cursor_record_is_a_number(db):
+    # pgLite returns NUMERIC as text; the record field kept it as a string,
+    # and TO_CHAR of a string is the string -- the quick start printed
+    # "Gizmo 99.5" in the browser where SQLite printed "$99.50" (2026-11-29).
+    text = output(db, """
+SET SERVEROUTPUT ON
+CREATE TABLE product (name VARCHAR(40), price NUMBER);
+INSERT INTO product VALUES ('Gizmo', 99.50);
+BEGIN
+  FOR p IN (SELECT name, price FROM product) LOOP
+    DBMS_OUTPUT.PUT_LINE(p.name || ' ' || TO_CHAR(p.price, 'FM$9,990.00')
+                         || ' ' || (p.price + 1));
+  END LOOP;
+END;
+/
+""")
+    assert "Gizmo $99.50 100.5" in text

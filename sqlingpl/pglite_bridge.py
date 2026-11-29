@@ -340,6 +340,11 @@ class PsycopgBridge(Bridge):
         params = list(params or [])
         cur.execute(to_dollar_placeholders(sql), params or None)
         rows = cur.fetchall() if cur.description else []
+        # As pgLite does: NUMERIC arrives as text, not a Decimal. Without this
+        # the stand-in hid a bug the browser had (TO_CHAR of a NUMBER field).
+        numeric = [i for i, d in enumerate(cur.description or []) if d.type_code == 1700]
+        rows = [[str(v) if i in numeric and v is not None else v
+                 for i, v in enumerate(r)] for r in rows]
         return {"rows": [list(r) for r in rows],
                 "fields": [{"name": d.name, "dataTypeID": d.type_code}
                            for d in (cur.description or [])],

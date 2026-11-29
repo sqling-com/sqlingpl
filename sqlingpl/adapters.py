@@ -2585,16 +2585,11 @@ class PgLiteAdapter(PostgresAdapter):
     _inline_null_binds = _inline_scalar_binds
 
     def execute_statement(self, engine, sql, params, fetch):
-        from .sql_engine import _from_db
         sql, params = self._inline_scalar_binds(sql, params)
         translated = self._translate_placeholders(sql, bool(params))
         result = engine.connection.query(translated, list(params or []))
         if fetch:
-            fields = result.get("fields") or []
-            columns = [f.get("name") if isinstance(f, dict) else str(f)
-                       for f in fields]
-            rows = [tuple(_from_db(v) for v in row)
-                    for row in (result.get("rows") or [])]
+            columns, rows = self._result_rows(result)
             return columns, rows, len(rows)
         rowcount = int(result.get("affectedRows") or 0)
         return None, None, rowcount
@@ -2611,16 +2606,39 @@ class PgLiteAdapter(PostgresAdapter):
         return len(rows)
 
     def open_cursor(self, engine, sql, params):
-        from .sql_engine import _from_db
         sql, params = self._inline_scalar_binds(sql, params)
         translated = self._translate_placeholders(sql, bool(params))
         result = engine.connection.query(translated, list(params or []))
+        columns, rows = self._result_rows(result)
+        return columns, iter(rows)
+
+    # pgLite hands NUMERIC (and so every NUMBER column, a domain over it) back
+    # as text -- '99.5' -- where psycopg gives a Decimal. A string in a record
+    # field then behaves as one: TO_CHAR(p.price, 'FM$9,990.00') returned
+    # '99.5', since TO_CHAR of a character value is the value itself. The
+    # field's type says which strings are numbers.
+    _NUMERIC_OIDS = {1700: Decimal, 20: int, 21: int, 23: int}
+
+    def _result_rows(self, result):
+        from .sql_engine import _from_db
         fields = result.get("fields") or []
         columns = [f.get("name") if isinstance(f, dict) else str(f)
                    for f in fields]
-        rows = [tuple(_from_db(v) for v in row)
+        kinds = [self._NUMERIC_OIDS.get(f.get("dataTypeID")) if isinstance(f, dict) else None
+                 for f in fields]
+
+        def value(v, kind):
+            if kind is not None and isinstance(v, str):
+                try:
+                    v = kind(v)
+                except (ValueError, ArithmeticError):
+                    pass
+            return _from_db(v)
+
+        rows = [tuple(value(v, kinds[i] if i < len(kinds) else None)
+                      for i, v in enumerate(row))
                 for row in (result.get("rows") or [])]
-        return columns, iter(rows)
+        return columns, rows
 
     # -- Catalog / introspection -------------------------------------
     #
