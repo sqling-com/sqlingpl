@@ -2068,16 +2068,6 @@ $ cd examples && sqlingpl -e duckdb 09_duckdb_files.sql  # query CSV/JSON/Parque
 $ python examples/embed.py                   # sqlingpl used as a library
 ```
 
-## Relationship to DbBasic
-
-sqlingpl is a sibling of DbBasic, which wraps a BASIC interpreter around the same
-two engines. The SQL execution layer, the dual-engine approach, the SQLite
-string-function shims and the tabular result output come from there. The
-language core does not: DbBasic parses and executes in a single pass over a
-token list, jumping a cursor index for control flow, which suits BASIC's
-line-oriented, flat-namespace design. PL/SQL's block scoping, exception
-propagation and stored program units need a tree.
-
 ## Support
 
 None. sqlingpl is published as is: there is no support, no roadmap, and no
