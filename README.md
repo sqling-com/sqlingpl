@@ -1331,10 +1331,10 @@ On DuckDB these statements fail as they always have.
 ## The `(+)` outer join
 
 Oracle marks the *optional* side of a join by putting `(+)` on the column
-that may be missing. Neither SQLite nor DuckDB has the old syntax, and a query using it
-does not fail in some interesting way — it is a syntax error at the bracket,
-so the statement is refused whole. It is rewritten into the ANSI join both
-engines do have:
+that may be missing. None of the engines here has the old syntax, and a
+query using it does not fail in some interesting way — it is a syntax error at
+the bracket, so the statement is refused whole. It is rewritten into the ANSI
+join every engine has:
 
 ```sql
 SELECT e.ename, d.dname FROM emp e, dept d WHERE e.deptno = d.deptno (+)
@@ -1367,19 +1367,16 @@ this cannot read with confidence raises Oracle's own error instead:
 | `(+)` in an operand of `OR` | ORA-01719 — Oracle refuses it too: which rows survive is decided by the other branch |
 | `(+)` on both sides of one predicate | ORA-01468 |
 | an unqualified `(+)` | ORA-00918 — which table it belongs to needs every table's columns |
-| a subquery or table function in the `FROM` | ORA-00933 |
+| a table function in the `FROM` | ORA-00933 |
 | the old and ANSI syntaxes mixed | ORA-00933 |
-| `(+)` inside a subquery | ORA-00933 — that join is the subquery's, and hoisting it changes what the subquery returns |
 | every table optional | ORA-01417 |
 
-Grouping brackets are seen through: `WHERE (a.x = b.y (+) AND c.z = d.w (+))`
-is the same conjunction as the one without them, and modules write it both
-ways. Nothing is ever returned still carrying a mark — a statement that kept
-one is not translated but broken, so that is checked rather than assumed.
-
-Of the 22 statements using `(+)` in the Oracle Forms corpus this was written
-for, 18 translate; the four that do not are refused with one of the errors
-above.
+A subquery in the `FROM` can be the optional side, and a subquery can use
+`(+)` for a join of its own; each is translated where it stands. Grouping
+brackets are seen through: `WHERE (a.x = b.y (+) AND c.z = d.w (+))` is the
+same conjunction as the one without them, and modules write it both ways.
+Nothing is ever returned still carrying a mark — a statement that kept one is
+not translated but broken, so that is checked rather than assumed.
 
 ## Oracle DDL with no counterpart here
 
