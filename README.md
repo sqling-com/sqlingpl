@@ -676,8 +676,8 @@ omits one simply loads NULL there. The delimiter is sniffed when `TERMINATOR`
 is not given.
 
 **Nested data is not decomposed.** Top-level scalars become columns; anything
-nested is stored as JSON text. Both engines shred that in SQL, and `->>` reads
-identically on each:
+nested is stored as JSON text. SQLite and DuckDB both shred that in SQL, and
+`->>` reads identically on each:
 
 ```sql
 LOAD 'orders.json' INTO orders NEW;
@@ -687,7 +687,7 @@ SELECT id, item->>'$.sku' AS sku FROM orders;
 That is deliberately more flexible than any fixed normalisation — you choose
 the shape. `NORMALIZE`, for decomposing into related tables, is reserved and
 reports that it is not implemented rather than being silently ignored.
-(`json_extract` exists on both engines but differs: DuckDB returns the JSON
+(`json_extract` exists on SQLite and DuckDB but differs: DuckDB returns the JSON
 value, SQLite the bare scalar. `->>` is the portable spelling.)
 
 | Option | |
@@ -940,10 +940,10 @@ clamping to month end, `DECODE` matching NULL to NULL, and the `TO_CHAR` /
 `DBMS_UTILITY` (error stack), and no-op stubs for `DBMS_LOCK`, `DBMS_SESSION`
 and `DBMS_APPLICATION_INFO` so existing scripts run rather than stopping.
 
-**Oracle functions inside SQL, not just PL/SQL.** Neither engine has `TO_CHAR`
+**Oracle functions inside SQL, not just PL/SQL.** Neither SQLite nor DuckDB has `TO_CHAR`
 with an Oracle format model, `NVL`, `DECODE`, four-argument `INSTR`, `INITCAP`,
 `SOUNDEX`, `ADD_MONTHS`, `MONTHS_BETWEEN` or `DUAL`. sqlingpl installs them into
-whichever engine is connected, so this works on both and returns the same bytes:
+whichever engine is connected, so this works on SQLite and DuckDB alike and returns the same bytes:
 
 ```sql
 SELECT TO_CHAR(SYSDATE, 'MM/DD/YYYY'),
@@ -952,7 +952,7 @@ SELECT TO_CHAR(SYSDATE, 'MM/DD/YYYY'),
   FROM emp;
 ```
 
-The full set installed on either engine:
+The full set installed on SQLite and DuckDB:
 
 | | |
 |---|---|
@@ -988,7 +988,7 @@ applies after the sort — so you get the ten highest salaries. That is almost
 always what the code meant, but it is *not* what Oracle returns, and a report
 being migrated may have been written around the Oracle behaviour. Wrapping
 the ordering in a subquery, as the top-N idiom above does, is unambiguous on
-both.
+SQLite and DuckDB alike.
 
 `ROUND` is the one that needs care: `ROUND(sal, 2)` is the engine's own, while
 `ROUND(hired, 'MM')` is Oracle's date rounding. They are told apart by the
@@ -997,7 +997,7 @@ arguments rather than matching them — the first may hold commas and
 parentheses of its own, as in `ROUND(TO_DATE(x, 'YYYY'), 'MM')`.
 
 Oracle column type names work in DDL too — `sal NUMBER(10,2)`,
-`name VARCHAR2(30)`, `note CLOB` — on both engines.
+`name VARCHAR2(30)`, `note CLOB` — on SQLite and DuckDB.
 
 **A bare `SELECT` inside a block prints its rows.** Oracle rejects a `SELECT`
 with no `INTO` in PL/SQL (`PLS-00428`); here it displays a result grid, which
@@ -1024,7 +1024,7 @@ NULL.
 
 ## Sequences
 
-`CREATE SEQUENCE`, `NEXTVAL` and `CURRVAL` work on both engines, in every
+`CREATE SEQUENCE`, `NEXTVAL` and `CURRVAL` work on SQLite and DuckDB, in every
 position Oracle allows them:
 
 ```sql
@@ -1046,15 +1046,15 @@ value pasted into the statement, which is what gives each row of a multi-row
 `INSERT` its own number and what lets a sequence stand as a column `DEFAULT` —
 `CREATE TABLE` is rewritten on the way through for that.
 
-A rollback does not reissue a number on either engine, as in Oracle: handing
+A rollback does not reissue a number on SQLite or DuckDB, as in Oracle: handing
 the same key to two sessions would be worse than leaving a gap. On SQLite the
 counter advances in memory and is written back after each statement, so a
 process killed mid-statement loses the numbers it had issued — a gap, which is
 what Oracle's `CACHE` produces too. A sequence promises uniqueness, not
 consecutiveness.
 
-`USER_SEQUENCES` describes them. The errors carry Oracle's numbers on both
-engines — `ORA-08002` for a `CURRVAL` before any `NEXTVAL`, `ORA-02289` for a
+`USER_SEQUENCES` describes them. The errors carry Oracle's numbers on SQLite
+and DuckDB — `ORA-08002` for a `CURRVAL` before any `NEXTVAL`, `ORA-02289` for a
 sequence that does not exist, `ORA-08004` for one that has run out — so a
 script that handles them handles them either way. One engine difference
 remains: DuckDB will not create a sequence whose range holds a single value
@@ -1087,7 +1087,7 @@ beside the database (`app.sqlite` → `app_hr.db`), attached for the session and
 re-attached automatically the next time it is named. `SET AUTOSCHEMA OFF`
 turns this off and restores the plain "no such schema" error.
 
-**Tables and views** are the engine's business, and both engines already have
+**Tables and views** are the engine's business, and SQLite and DuckDB already have
 a namespace for them — but not the same one.
 
 DuckDB has real schemas, several to a file:
@@ -1193,7 +1193,7 @@ whether or not any `hr` exists. That is usually what you want when code is
 deployed as source, but it does mean a mistyped schema on a procedure is not
 caught.
 
-A missing schema reports the same way on both engines, rather than SQLite's
+A missing schema reports the same way on SQLite and DuckDB, rather than SQLite's
 "unknown database" and DuckDB's "unknown schema":
 
 ```console
@@ -1331,7 +1331,7 @@ On DuckDB these statements fail as they always have.
 ## The `(+)` outer join
 
 Oracle marks the *optional* side of a join by putting `(+)` on the column
-that may be missing. Neither engine has the old syntax, and a query using it
+that may be missing. Neither SQLite nor DuckDB has the old syntax, and a query using it
 does not fail in some interesting way — it is a syntax error at the bracket,
 so the statement is refused whole. It is rewritten into the ANSI join both
 engines do have:
@@ -1383,8 +1383,8 @@ above.
 
 ## Oracle DDL with no counterpart here
 
-A schema script carried over from Oracle is full of statements the two
-engines have no notion of. They fall into three groups, and the difference
+A schema script carried over from Oracle is full of statements SQLite and
+DuckDB have no notion of. They fall into three groups, and the difference
 matters more than the list.
 
 **Accepted, and said so.** `GRANT`, `REVOKE`, `AUDIT`, `CREATE`/`DROP ROLE`,
@@ -1462,7 +1462,7 @@ CREATE TABLE sales (id NUMBER, sold DATE) TABLESPACE users
 `SUBPARTITION BY` and `PARTITIONS n` come with it.
 
 **Enforced where it can be, recorded where it cannot.** An Oracle export
-declares its tables first and their keys afterwards, and neither engine will
+declares its tables first and their keys afterwards, and neither SQLite nor DuckDB will
 add an arbitrary constraint to a table that already exists. Refusing would
 stop the script; ignoring would leave a schema that looks as though it has no
 keys at all. So there are three attempts, in order of how much each buys:
@@ -1502,7 +1502,7 @@ enforced, so the distinction shows up in the vocabulary a script already
 knows. What a recorded key still buys is that an application can read how its
 tables relate — Forms builds master-detail blocks from exactly this — even
 where the engine will not police it. Run against the HR schema, 7 primary
-keys and 1 unique key come out enforced on both engines, and only the 10
+keys and 1 unique key come out enforced on SQLite and DuckDB, and only the 10
 foreign keys are left recorded.
 
 Two details worth knowing:
@@ -1525,8 +1525,8 @@ Two details worth knowing:
   would leave the schema claiming something untrue of the rows already there.
 
 `ALTER TABLE ... DROP CONSTRAINT` drops the index with the constraint, so the
-rule never outlives the declaration. Neither engine has that statement
-either.
+rule never outlives the declaration. Neither SQLite nor DuckDB has that
+statement either.
 
 **Stored, and fired.** A `CREATE TRIGGER` is kept as source and fired by the
 engine around the DML it runs — row triggers with `:NEW` and `:OLD`, and
@@ -1589,10 +1589,10 @@ existed is filled in from the source it already holds the first time it is
 opened — otherwise `USER_OBJECTS` would list triggers that `USER_TRIGGERS`
 denied.
 
-**Oracle's view DDL.** `CREATE OR REPLACE VIEW` works on both engines —
+**Oracle's view DDL.** `CREATE OR REPLACE VIEW` works on SQLite and DuckDB —
 SQLite has no such form, so the old view is dropped first, which is what `OR
 REPLACE` asks for — and the trailing `WITH READ ONLY` or `WITH CHECK OPTION`
-is stripped, neither engine having a notion of either.
+is stripped, neither SQLite nor DuckDB having a notion of either.
 
 One subtlety worth knowing about, since it bites exactly this kind of file:
 a string literal may continue onto a line that begins with a word the
@@ -1622,7 +1622,7 @@ rule, and the prompt asks for more.
 A schema as Oracle SQL Developer Data Modeler emits it — storage clauses,
 `CHAR (2 BYTE)`, constraints added after the tables, a `WITH READ ONLY` view,
 sequences carrying Oracle's 28-nine maximum, triggers and all — runs with no
-errors on either engine. `tests/data/hr_schema.sql` is exactly that, kept as
+errors on SQLite or DuckDB. `tests/data/hr_schema.sql` is exactly that, kept as
 a test.
 
 **Every object type a Data Modeler script can emit** is accounted for, so a
@@ -1708,8 +1708,8 @@ pretending would fail confusingly there instead.
 
 ## The data dictionary
 
-A PL/SQL script asks the database about itself in one language; the two
-engines answer in their own. These views translate, so the same script works
+A PL/SQL script asks the database about itself in one language; SQLite and
+DuckDB answer in their own. These views translate, so the same script works
 on either:
 
 ```sql
@@ -1754,7 +1754,7 @@ for them first.
 
 ## COMMENT ON
 
-Oracle's object comments work on both engines:
+Oracle's object comments work on SQLite and DuckDB:
 
 ```sql
 COMMENT ON TABLE  emp     IS 'Staff records, one row per employee';
@@ -1762,7 +1762,7 @@ COMMENT ON COLUMN emp.sal IS 'Monthly, before tax';
 COMMENT ON TABLE  emp     IS NULL;          -- takes it back
 ```
 
-Neither engine can be left to do this. SQLite has no `COMMENT` statement at
+Neither SQLite nor DuckDB can be left to do this. SQLite has no `COMMENT` statement at
 all; DuckDB has one, but keeps the text where Oracle's dictionary views
 cannot reach it. Both are intercepted, and the text is stored in the database
 beside the stored program source — so a comment survives into the next
@@ -1799,7 +1799,7 @@ what tables exist did not mean the dictionary.
 ## Date arithmetic
 
 In Oracle, adding a number to a date adds that many **days**, and sqlingpl
-makes both engines agree:
+makes SQLite and DuckDB agree:
 
 ```sql
 SELECT SYSDATE + 10 FROM dual;      -- ten days from now
@@ -1807,7 +1807,7 @@ SELECT hired - 30 FROM emp;         -- thirty days before
 SELECT SYSDATE + 0.5 FROM dual;     -- twelve hours
 ```
 
-Neither engine does this unaided. SQLite has no date type — its dates are
+Neither SQLite nor DuckDB does this unaided. SQLite has no date type — its dates are
 text, and `+` coerces that text to a number, so `hired + 10` quietly returned
 a *year*. DuckDB is typed and refused outright, since it adds an integer to a
 `DATE` but not to the `TIMESTAMP` that `SYSDATE` returns.
@@ -1823,8 +1823,8 @@ evaluates the expression itself, all of it already worked.
 
 ## Engine differences
 
-The same script should behave identically on both engines; the test suite runs
-in full against each. Three places where the engine shows through:
+The same script should behave identically on SQLite and DuckDB; the test suite
+runs in full against each. Three places where the engine shows through:
 
 | | SQLite | DuckDB |
 |---|---|---|
@@ -1836,12 +1836,12 @@ in full against each. Three places where the engine shows through:
 | Oracle column types in DDL | any type name is accepted as written | `VARCHAR2(30)` and `NUMBER(10,2)` are rewritten to DuckDB spellings, so `DESCRIBE` reports `VARCHAR` |
 
 Oracle's length qualifier — `VARCHAR2(30 CHAR)`, `CHAR(5 BYTE)` — is
-accepted on both engines and dropped, since neither parses it and neither
+accepted on SQLite and DuckDB and dropped, since neither parses it and neither
 enforces the length it qualifies.
 
 ### ROWID is not a key on DuckDB
 
-Both engines read `ROWID` and both accept it in a `WHERE` clause, so it looks
+SQLite and DuckDB both read `ROWID` and both accept it in a `WHERE` clause, so it looks
 interchangeable. It is not. SQLite's is a durable identity; DuckDB's is the
 row's position in storage:
 
@@ -2050,7 +2050,7 @@ embedding API, the command line, and the interactive prompt — the last of thes
 driving a real pseudo-terminal, since that is the only way to press an arrow
 key — written against documented Oracle
 behaviour, including the corner cases that are easy to get subtly wrong. The
-whole suite runs against both engines; one test is skipped per engine for the
+whole suite runs against SQLite and against DuckDB; one test is skipped on each for the
 `SAVEPOINT` difference above.
 
 ## Examples
