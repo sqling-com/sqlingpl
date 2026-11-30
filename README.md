@@ -1467,7 +1467,7 @@ keys at all. So there are three attempts, in order of how much each buys:
 
 1. the statement as written, in case the engine takes it — DuckDB accepts a
    primary key this way, SQLite nothing;
-2. for a primary or unique key, a **real unique index**, which *both* engines
+2. for a primary or unique key, a **real unique index**, which SQLite and DuckDB
    will create on an existing table and will enforce;
 3. failing those, a row in the catalog, so the dictionary can still report a
    key that nothing polices.
