@@ -1321,11 +1321,12 @@ registers itself, plus the engine's own aggregates and core functions, is off
 limits. A procedure is not callable either: it returns nothing and cannot
 appear in an expression.
 
-**SQLite only.** Registering a function there needs a name and a callable.
-DuckDB wants the parameter and return types up front and has no variadic
-form, so there is no single signature to register a function under — one with
-a default is legitimately called with two arguments in one query and three in
-the next. On DuckDB these statements fail as they always have.
+**Not on DuckDB.** SQLite registers a function with a name and a callable;
+Postgres and MariaDB get the function compiled into their own language. DuckDB
+wants the parameter and return types up front and has no variadic form, so
+there is no single signature to register a function under — one with a default
+is legitimately called with two arguments in one query and three in the next.
+On DuckDB these statements fail as they always have.
 
 ## The `(+)` outer join
 
@@ -1527,10 +1528,9 @@ Two details worth knowing:
 rule never outlives the declaration. Neither engine has that statement
 either.
 
-**Kept as source when it cannot run.** A `CREATE TRIGGER` is code, and code
-that quietly stopped running is the hardest kind of difference to notice.
-Nothing here fires a trigger, so the body is stored rather than parsed and
-the fact is said out loud:
+**Stored, and fired.** A `CREATE TRIGGER` is kept as source and fired by the
+engine around the DML it runs — row triggers with `:NEW` and `:OLD`, and
+statement triggers:
 
 ```console
 SQL> CREATE OR REPLACE TRIGGER secure_employees
@@ -1538,10 +1538,10 @@ SQL> CREATE OR REPLACE TRIGGER secure_employees
   3    FOR EACH ROW
   4  BEGIN secure_dml; END;
   5  /
-TRIGGER SECURE_EMPLOYEES recorded; triggers are not fired.
+TRIGGER SECURE_EMPLOYEES recorded.
 ```
 
-It then appears in `USER_OBJECTS` and its text in `USER_SOURCE`, so whoever
+It also appears in `USER_OBJECTS` and its text in `USER_SOURCE`, so whoever
 has to port it can find it.
 
 **And its header is taken apart**, into the columns `USER_TRIGGERS` and
@@ -1633,7 +1633,7 @@ schema export runs from end to end:
 | Built for real | `TABLE`, `INDEX`, `VIEW`, `SEQUENCE`, `SYNONYM`, `USER`, `PACKAGE`, `PACKAGE BODY`, `PROCEDURE`, `FUNCTION`, `DIRECTORY` |
 | `GLOBAL TEMPORARY TABLE` | a permanent table whose rows are discarded where Oracle discards them |
 | `MATERIALIZED VIEW` | made as a plain view — same rows, never stale, and the `REFRESH` clauses have nothing to do |
-| Kept as source | `TRIGGER`, `TYPE` — code, so not discarded; visible in `USER_OBJECTS` and `USER_SOURCE`, and a trigger's header in `USER_TRIGGERS` |
+| Kept as source, and run | `TRIGGER` (fired around DML), `TYPE` and `TYPE BODY` (objects and their methods) — visible in `USER_OBJECTS` and `USER_SOURCE`, and a trigger's header in `USER_TRIGGERS` |
 | Enforced or recorded | primary and unique keys become real unique indexes; foreign keys and checks are recorded |
 | Accepted and noted | `ROLE`, `TABLESPACE`, `PROFILE`, `CLUSTER`, `CONTEXT`, `DIMENSION`, `DISKGROUP`, `ROLLBACK SEGMENT`, `DATABASE`, and the `DROP` of each |
 
@@ -1954,9 +1954,11 @@ This rules out SQL\*Plus's `EDIT` entirely. The rest of its buffer commands
 
 ## What is not supported
 
-**Calling a PL/SQL function from inside a SQL statement.** Oracle allows
-`SELECT my_function(col) FROM t`; here the database has no way to reach back
-into the interpreter, so compute the value in PL/SQL and bind it:
+**Calling a PL/SQL function from SQL on DuckDB.** `SELECT my_function(col)
+FROM t` works on SQLite, Postgres and MariaDB, for standalone functions and
+package functions alike. DuckDB cannot call back into the interpreter, so
+there the statement fails with "Scalar Function with name … does not exist".
+Compute the value in PL/SQL and bind it instead:
 
 ```sql
 FOR r IN (SELECT id, qty, price FROM orders) LOOP
@@ -1965,19 +1967,17 @@ FOR r IN (SELECT id, qty, price FROM orders) LOOP
 END LOOP;
 ```
 
-Referencing a record *field* in SQL (`r.id`, `r.qty`) does work. A whole record,
-collection or cursor does not, and says so.
+**The `MODEL` clause** is not translated, and fails as a syntax error.
 
-Also unsupported: object types and `OBJECT`/`TYPE BODY`; autonomous transactions
-(the pragma is accepted and ignored); `PIPELINED` functions; `FORALL` executes as
-a loop rather than a single batched round trip (the semantics, including
-`SAVE EXCEPTIONS`, are the same; only the round-trip saving is absent); overload resolution uses argument
-count, not argument type; triggers; `DBMS_SQL`; and distributed/`@dblink` SQL. SQL itself
-is whatever the underlying engine accepts — SQLite and DuckDB dialects, not
-Oracle's — though Oracle's common scalar functions, type names and `DUAL` are
-installed on top of both, so most PL/SQL-embedded SQL works unchanged.
-Oracle-only SQL syntax (`CONNECT BY`, `(+)` outer joins, `MODEL`, analytic
-clauses either engine lacks) is not translated.
+**`FORALL`** runs as a loop, one statement per element, rather than a single
+batched round trip. The results are the same, `SAVE EXCEPTIONS` included;
+only the speed-up is missing.
+
+**SQL beyond what the engines share.** SQL runs on the underlying database, so
+it is that database's dialect underneath. The common Oracle forms are
+translated or installed on top — `DUAL`, Oracle's scalar functions and type
+names, `CONNECT BY`, `(+)` outer joins, `MERGE`, `ROWNUM` — so most
+PL/SQL-embedded SQL runs unchanged, but less common Oracle-only syntax may not.
 
 ## Design
 
