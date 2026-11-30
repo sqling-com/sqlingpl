@@ -1750,7 +1750,6 @@ definition for exactly that reason: were they to disagree, such a query would
 return nothing at all rather than complain. There is one schema here, so the
 `USER_`/`ALL_` distinction has nothing else to mean. `DBA_` views are not
 provided. The views are created at connect time, so a query never has to ask
-for them first. The views are created at connect time, so a query never has to ask
 for them first.
 
 ## COMMENT ON
