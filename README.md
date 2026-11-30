@@ -1885,56 +1885,17 @@ $ pip install "sqlingpl[duckdb]"   # pulls in duckdb and numpy
 
 ## Running against Oracle
 
-Every other backend here exists to run Oracle code somewhere that is not
-Oracle. This one is the opposite case, and it is the one a customer asks for
-first: stop paying for the middleware, keep the database.
+You do not need Oracle for anything above. If you already have an Oracle
+database, sqlingpl can connect to it too, so the same script can be checked
+against Oracle itself:
 
 ```console
 $ pip install "sqlingpl[oracle]"
-$ sqlingpl -e oracle -d scott/tiger@dbhost:1521/ORCLPDB1
-sqling 0.1.0 -- PL/SQL on SQLite, DuckDB, Postgres, MariaDB and Oracle
-Engine:   Oracle Database 19.21.0.0.0
-Database: scott/***@dbhost:1521/ORCLPDB1
-Note:     python-oracledb 26.0.1 (thin mode)
+$ sqlingpl -e oracle -d user/password@host:1521/service script.sql
 ```
 
-The connection string is what SQL*Plus takes — `user/password@host:port/service`,
-a TNS alias, or an EZConnect string. `ORACLE_USER` and `ORACLE_PASSWORD` fill
-in whatever it leaves out, so a deployment can carry the credentials and a
-configuration file can carry the address; the banner never prints the
-password. No Oracle client libraries are needed — python-oracledb's thin mode
-speaks the protocol itself.
-
-**Nothing is rewritten.** This is the rule the whole backend turns on. Every
-translation in the engine — `SYSDATE` into a Postgres function, a sequence
-into a table, `CONNECT BY` into a recursive CTE, `(+)` into `LEFT JOIN` —
-exists to carry Oracle SQL onto a database that does not speak it. Against
-one that does, those rewrites would translate the dialect into itself and
-damage valid statements, so the pipeline is skipped and the statement reaches
-the database as the script wrote it. A trace of what was sent is therefore
-worth reading to a DBA, which is not true of any other backend here.
-
-What follows from that:
-
-| | on SQLite / Postgres / MariaDB | on Oracle |
-|---|---|---|
-| A package, procedure or function | compiled here; a native copy is translated for the backend where SQL needs to call it | sent to the database as written, and compiled by Oracle |
-| A unit that compiles with errors | the interpreter's own parse error | Oracle's `PLS-` error, read back from `USER_ERRORS` at the `CREATE`, as SQL\*Plus reports it |
-| A trigger | recorded, and fired by the engine around DML it runs | created in the database, and fired by Oracle — the engine stops firing its copy, or every total a trigger maintained would double |
-| A package the interpreter has no source for | `identifier must be declared` | called in the database (`adapter.call_stored`) — which is the point: it has been in the customer's schema for twenty years |
-| The data dictionary | emulated over the interpreter's own catalog tables | Oracle's own `ALL_TAB_COLUMNS`, `USER_CONSTRAINTS`, `USER_ERRORS` … |
-| Sequences, `ROWID`, savepoints, `MERGE`, analytic functions | emulated to the degree the backend allows | the database's own |
-
-The interpreter still runs PL/SQL itself rather than handing whole blocks to
-Oracle: a form's trigger body executes here, and each statement inside it
-goes to the database. That is what makes a trigger's SQL visible in a log
-and a breakpoint possible at all, and it is why the interpreter's own
-catalog tables (`sqlingpl_*`) are still created — in the connecting user's
-schema, since Oracle has nowhere else to attach them.
-
-`formsrt` and `reportsrt` take the same backend: a form and a report against
-the customer's own Oracle, which is the configuration for a site replacing
-Forms and Reports and nothing else.
+Nothing is translated there: each statement goes to Oracle as written, and
+Oracle compiles and runs the stored code.
 
 ## Host operating-system commands
 
