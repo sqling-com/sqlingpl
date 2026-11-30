@@ -30,7 +30,7 @@ from .errors import ControlSignal, PlsqlError, PlsqlSyntaxError
 from .interpreter import Interpreter
 from .parser import HOST_COMMANDS
 
-BANNER = "sqling %s -- PL/SQL on SQLite, DuckDB, Postgres, MariaDB and Oracle"
+BANNER = "sqling %s -- PL/SQL on SQLite, DuckDB, Postgres and MariaDB"
 
 HELP_TEXT = """\
 Statements
