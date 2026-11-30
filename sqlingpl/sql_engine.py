@@ -10585,6 +10585,10 @@ class SqlEngine:
         # routes OWNER.VIEW to them, a cursor did not -- every FOR loop over PURCH.USERS_V
         # failed "no such table" while SELECT ... INTO the same view worked (AMENDMENTS.fmb).
         sql = self.route_temp_views(sql)
+        # And Oracle's quoted upper-case names, on an engine that folds to lower
+        # case: FOR r IN (SELECT "ENAME" FROM "EMP") found no such table on
+        # Postgres while SELECT ... INTO the same query worked.
+        sql = self.strip_export_quotes(sql)
         # And Oracle's division: SELECT 7/2 in a FOR loop was 3 on SQLite (3.5 in
         # SELECT ... INTO), and d - 1/24 an hour earlier only outside a cursor.
         sql = self.rewrite_integer_division(sql)
@@ -11028,8 +11032,14 @@ _DROP_UNUSED = re.compile(
 
 def _collection_subquery(columns, rows, engine_name):
     """``(SELECT ? AS COLUMN_VALUE UNION ALL SELECT ? ...)`` and its binds: the
-    rows of TABLE(coll).  An empty collection still has its columns."""
-    heads = ['"%s"' % str(c).upper() for c in columns]
+    rows of TABLE(coll).  An empty collection still has its columns.
+
+    A plain name goes in unquoted, so it folds as the query's own references
+    do: Postgres keeps a quoted "COLUMN_VALUE" upper case and folds an
+    unquoted column_value to lower, and the two never met."""
+    heads = [str(c).upper() if re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", str(c))
+             and str(c).upper() not in _SQL_WORDS else '"%s"' % str(c).upper()
+             for c in columns]
     from_dual = " FROM DUAL" if engine_name == "mariadb" else ""
     if not rows:
         empty = ", ".join("NULL AS %s" % h for h in heads)

@@ -1966,6 +1966,12 @@ END LOOP;
 
 **The `MODEL` clause** is not translated, and fails as a syntax error.
 
+**`TABLE()` over a collection built in the statement** —
+`SELECT * FROM TABLE(nums(10, 30))`, or the same inside `CAST(... AS nums)` —
+fails as a syntax error. `TABLE()` over a PL/SQL collection variable, a
+package variable, or a function that returns a collection (pipelined or not)
+works; build the collection in PL/SQL first and select from that.
+
 **`FORALL`** runs as a loop, one statement per element, rather than a single
 batched round trip. The results are the same, `SAVE EXCEPTIONS` included;
 only the speed-up is missing.

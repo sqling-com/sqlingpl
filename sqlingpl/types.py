@@ -686,13 +686,23 @@ class _DenseCollection(CollectionValue):
         return key
 
     def extend(self, count=1, copy_from=None, line=None):
-        value = None
+        # A new element of a RECORD collection is a record with null fields,
+        # not a null: Oracle lets v.EXTEND be followed by v(v.LAST).id := 1.
+        # Each element is its own value, a copy when EXTEND(n, i) names one.
+        element = self.type.element_type
+        source = None
         if copy_from is not None:
-            value = self.data.get(self._check_key(copy_from, line))
+            source = self.data.get(self._check_key(copy_from, line))
         for _ in range(int(count)):
             if self.type.limit is not None and self._high >= self.type.limit:
                 raise errors.predefined("SUBSCRIPT_OUTSIDE_LIMIT", line=line)
             self._high += 1
+            if copy_from is not None:
+                value = source.copy() if isinstance(source, (RecordValue, CollectionValue)) else source
+            elif isinstance(element, RecordType):
+                value = element.default()
+            else:
+                value = None
             self.data[self._high] = value
 
     def trim(self, count=1, line=None):

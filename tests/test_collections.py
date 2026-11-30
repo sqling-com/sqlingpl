@@ -165,6 +165,31 @@ def test_writing_a_field_of_a_missing_nested_table_element_raises(session):
     assert info.value.code == -6533
 
 
+def test_an_extended_record_element_takes_field_assignments(session):
+    # EXTEND makes a record with null fields, as Oracle does -- not a null
+    # that the first field assignment hits as ORA-06530.
+    out = session.block("""
+        t := t_tab();
+        t.EXTEND(2);
+        t(1).id := 1;
+        t(1).nm := 'x';
+        DBMS_OUTPUT.PUT_LINE(t(1).id || t(1).nm || ' ' || NVL(t(2).nm, 'null'));
+    """, REC + "\n  TYPE t_tab IS TABLE OF t_rec;\n  t t_tab;")
+    assert out == ["1x null"]
+
+
+def test_extend_copying_an_element_copies_it(session):
+    out = session.block("""
+        t := t_tab();
+        t.EXTEND;
+        t(1).nm := 'first';
+        t.EXTEND(1, 1);
+        t(2).nm := 'second';
+        DBMS_OUTPUT.PUT_LINE(t(1).nm || ' ' || t(2).nm);
+    """, REC + "\n  TYPE t_tab IS TABLE OF t_rec;\n  t t_tab;")
+    assert out == ["first second"]
+
+
 def test_collection_assignment_copies(session):
     out = session.block("""
         a(1) := 'x';
