@@ -2068,10 +2068,14 @@ $ cd examples && sqlingpl -e duckdb 09_duckdb_files.sql  # query CSV/JSON/Parque
 $ python examples/embed.py                   # sqlingpl used as a library
 ```
 
-## Support
+## Reporting problems
 
-None. sqlingpl is published as is: there is no support, no roadmap, and no
-promise to answer issues or review pull requests. Fork it freely.
+sqlingpl is free and comes without a support agreement, but problem reports
+are welcome and read. Please
+[open an issue](https://github.com/sqling-com/sqlingpl/issues) with the
+script, or the smallest part of it that shows the problem, the engine you ran
+it on, and what Oracle does with the same script. Fixes go out in new
+releases; there is no promised response time.
 
 sqlingpl is not affiliated with or endorsed by Oracle Corporation. Oracle,
 PL/SQL and SQL*Plus are trademarks of Oracle and/or its affiliates.

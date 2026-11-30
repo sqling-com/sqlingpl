@@ -70,10 +70,12 @@ All four are in the Command Palette under **SQLing**.
 Put `sqlingpl.database` in the workspace settings to give each project its own
 database.
 
-## Support
+## Reporting problems
 
-None. The extension and the engine are free, open source (MIT) and published
-as is. Try PL/SQL in the browser at the
+The extension and the engine are free and open source (MIT), without a
+support agreement, but problem reports are welcome and read: please
+[open an issue](https://github.com/sqling-com/sqlingpl/issues) with what you
+ran and what happened. Try PL/SQL in the browser at the
 [PL/SQL Playground](https://sqling.com/tools/plsql-playground.html).
 
 Not affiliated with or endorsed by Oracle Corporation. Oracle and PL/SQL are
