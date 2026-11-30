@@ -1660,27 +1660,23 @@ through it: Oracle names a directory object, not a path, and a script that
 said `UTL_FILE.FOPEN('DMP', …)` would otherwise look for a folder called
 `DMP`. A name that was never defined is still taken as a path.
 
-`CREATE TYPE` is kept but not yet usable — PL/SQL cannot declare a variable
-of a schema-level type, which is said plainly when one is recorded rather
-than discovered later. Two things around it used to contradict that message
-by accepting one in silence, and both are refused now, at the line that
-writes them:
+`CREATE TYPE` makes a type PL/SQL can use: an object type with its
+attributes and `TYPE BODY` methods, or a collection type (`TABLE OF`,
+`VARRAY`). Variables of it are declared and constructed as in Oracle, and a
+table can have a column of an object type — it is stored as one column per
+attribute, so `home addr_t` becomes `HOME_STREET` and `HOME_CITY`:
 
-```console
-SQL> CREATE TABLE people (id NUMBER, home addr_t);
-ORA-06550: type 'ADDR_T' is a schema-level type, which cannot hold a value here
-SQL> DECLARE a addr_t; BEGIN NULL; END;
-ORA-06550: type 'ADDR_T' is a schema-level type, which cannot hold a value here
+```sql
+CREATE OR REPLACE TYPE addr_t AS OBJECT (street VARCHAR2(30), city VARCHAR2(20));
+/
+CREATE TABLE people (id NUMBER, home addr_t);
+INSERT INTO people VALUES (1, addr_t('Elm', 'Miami'));
+SELECT home_city FROM people;                 -- Miami
 ```
 
-The column used to be *created* — SQLite accepts any word as a type name — so
-the table held a column nothing could read or write and the dictionary
-reported `ADDR_T` as its data type, which reads like support. The declaration
-used to pass and fail two errors later, on an attribute read (`ORA-06530`) or
-a constructor (`must be declared`), neither of which mentions schema-level
-types. The permissiveness this narrows is kept where it belongs: a type name
-nobody declared may be an Oracle type this does not model, and those are
-still accepted.
+Reading such a column back the Oracle way — `p.home.city`, `p.home`, or
+`SELECT home INTO a_variable` — is not supported yet; use the attribute's own
+column, `home_city`.
 
 **An object table is expanded rather than refused.** `CREATE TABLE a OF b` is
 how an export script writes one, and no engine underneath parses it at all —
@@ -1927,6 +1923,12 @@ END LOOP;
 ```
 
 **The `MODEL` clause** is not translated, and fails as a syntax error.
+
+**An object-type column, read or updated the Oracle way.** A column declared
+as an object type (`home addr_t`) is stored as one column per attribute and
+filled by the constructor, but `p.home.city`, `p.home`, `SELECT home INTO v`
+and `UPDATE ... SET p.home.city = ...` fail; name the attribute's column,
+`home_city`, instead.
 
 **`TABLE()` over a collection built in the statement** —
 `SELECT * FROM TABLE(nums(10, 30))`, or the same inside `CAST(... AS nums)` —

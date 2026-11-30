@@ -13,7 +13,7 @@ Values are converted to the target column's type and inserted in batches inside
 the current transaction, so a ``ROLLBACK`` undoes the whole load.
 
 **Nested data is not decomposed.**  For JSON and XML, top-level scalars become
-columns and anything nested is stored as JSON text.  Both engines can shred
+columns and anything nested is stored as JSON text.  Every engine can shred
 that with SQL, and ``->>`` reads identically on each::
 
     SELECT id, address->>'$.city' FROM people;
@@ -130,7 +130,7 @@ def parse_options(words):
             raise errors.PlsqlError(
                 -2000, "LOAD ... NORMALIZE is reserved but not implemented; "
                        "nested values load as JSON text, which \"->>\" can "
-                       "shred on either engine")
+                       "shred on any engine")
         elif word in ("NEW", "CREATE"):
             options.create = True
         elif word == "TRUNCATE":
