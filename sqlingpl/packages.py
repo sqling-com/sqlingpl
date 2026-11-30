@@ -1717,7 +1717,8 @@ def _db_version(interp, args):
     setting.  Both are returned as a sqlingpl-flavoured version so the
     form sees a non-empty answer; a real migration script will replace
     the two columns anyway."""
-    return {"__out__": {0: "SQLINGPL 0.1.0", 1: "19.0.0"}}
+    from . import __version__
+    return {"__out__": {0: "SQLINGPL " + __version__, 1: "19.0.0"}}
 
 
 @supplied_function("DBMS_UTILITY.GET_HASH_VALUE")

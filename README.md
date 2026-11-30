@@ -117,7 +117,7 @@ The REPL opens by saying what it is connected to:
 
 ```console
 $ sqlingpl -d shop.sqlite
-sqlingpl 0.1.0 -- PL/SQL on SQLite and DuckDB
+sqling 0.1.1 -- PL/SQL on SQLite, DuckDB, Postgres, MariaDB and Oracle
 Engine:   SQLite 3.51.0
 Database: /Users/you/shop.sqlite
 Type HELP for commands, EXIT to quit.  End a PL/SQL block with "/".
