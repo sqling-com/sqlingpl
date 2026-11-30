@@ -589,8 +589,9 @@ abbreviations. Output keeps the readable grid regardless of `SQLFORMAT`.
 ### Parquet
 
 Parquet loads like any other format — `LOAD 'sales.parquet' INTO sales NEW` —
-and, unlike querying a file in place, it works on **both** engines: DuckDB
-does the reading whichever engine the rows are going into. It is the one
+and, unlike querying a file in place, it works on **every** engine: DuckDB
+does the reading whichever engine the rows are going into (SQLite, DuckDB,
+Postgres or MariaDB). It is the one
 format that is not pure standard library, so it needs the duckdb package
 (`pip install "sqlingpl[duckdb]"`); a clear error says so if it is missing.
 
