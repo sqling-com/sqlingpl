@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sqlingpl"
-version = "0.1.1"
+version = "0.1.2"
 description = "Run Oracle PL/SQL without Oracle: an interpreter over SQLite, DuckDB, Postgres and MariaDB"
 authors = [{name = "Data Design Group, Inc."}]
 keywords = ["plsql", "pl/sql", "oracle", "sqlite", "duckdb", "postgres", "mariadb", "interpreter", "sqlplus"]
