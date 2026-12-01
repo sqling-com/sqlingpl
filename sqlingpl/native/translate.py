@@ -398,11 +398,23 @@ class Translator:
             if st.bulk_collect:
                 raise Unsupported("SELECT ... BULK COLLECT INTO", line)
             targets = [self.target(t) for t in st.targets]
-            return [b.line(depth, b.select_into(self.embedded(st.sql, line), targets))]
+            out = [b.line(depth, b.select_into(self.embedded(st.sql, line), targets))]
+            # SQL%ROWCOUNT after SELECT ... INTO is 1 (none and two raise), and
+            # PL/pgSQL keeps it in ROW_COUNT as it does for DML.
+            capture = b.after_dml()
+            if capture:
+                self.uses_rowcount = True
+                out.append(b.line(depth, capture))
+            return out
         if isinstance(st, ast.DmlStmt):
             if st.returning_targets:
                 raise Unsupported("DML ... RETURNING INTO", line)
-            out = [b.line(depth, "%s;" % self.embedded(st.sql, line))]
+            sql = self.embedded(st.sql, line)
+            # A backend whose DML differs from Oracle's in a way the SQL
+            # rewrites do not cover (Postgres's MERGE) adjusts it here.
+            if hasattr(b, "dml"):
+                sql = b.dml(sql)
+            out = [b.line(depth, "%s;" % sql)]
             capture = b.after_dml()
             if capture:
                 self.uses_rowcount = True

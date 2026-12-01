@@ -390,3 +390,50 @@ CREATE OR REPLACE FUNCTION nf_stamp RETURN VARCHAR2 IS BEGIN RETURN nf_who || '-
 /""")
     assert pg.native_functions["NF_STAMP"] is None
     assert _norm(pg.query("SELECT nf_stamp() FROM dual")[1]) == [("me-7",)]
+
+
+@pg_only
+def test_rowcount_after_select_into_and_merge_in_the_native_copy(pg):
+    # The copy set SQL%ROWCOUNT only after INSERT / UPDATE / DELETE: after a
+    # SELECT ... INTO it was still 0. And MERGE went through as Oracle wrote
+    # it, SET d.v = ..., which Postgres's MERGE refuses ("column d").
+    pg.run_source("""
+CREATE TABLE nf_merge_t (id NUMBER, v NUMBER);
+CREATE OR REPLACE FUNCTION nf_into_count RETURN NUMBER IS
+  x NUMBER;
+BEGIN
+  SELECT sal INTO x FROM nf_emp WHERE id = 1;
+  RETURN SQL%ROWCOUNT;
+END;
+/
+CREATE OR REPLACE FUNCTION nf_merge_count RETURN NUMBER IS
+BEGIN
+  MERGE INTO nf_merge_t d USING nf_emp s ON (d.id = s.id)
+    WHEN MATCHED THEN UPDATE SET d.v = s.sal + d.v
+    WHEN NOT MATCHED THEN INSERT (id, v) VALUES (s.id, s.sal);
+  RETURN SQL%ROWCOUNT;
+END;
+/
+""")
+    cur = pg.engine.connection.cursor()
+    try:
+        _check_rowcounts(cur)
+    finally:
+        pg.engine.connection.rollback()
+        for statement in ("DROP FUNCTION IF EXISTS nf_into_count()",
+                          "DROP FUNCTION IF EXISTS nf_merge_count()",
+                          "DROP TABLE IF EXISTS nf_merge_t"):
+            cur.execute(statement)
+        pg.engine.connection.commit()
+
+
+def _check_rowcounts(cur):
+    for name in ("nf_into_count", "nf_merge_count"):
+        cur.execute("SELECT proname FROM pg_proc WHERE proname = %s", (name,))
+        assert cur.fetchone(), name + " has no native copy"
+    cur.execute("SELECT nf_into_count()")
+    assert int(cur.fetchone()[0]) == 1
+    cur.execute("SELECT nf_merge_count()")
+    assert int(cur.fetchone()[0]) == 4          # four employees inserted
+    cur.execute("SELECT nf_merge_count()")
+    assert int(cur.fetchone()[0]) == 4          # and now four matched

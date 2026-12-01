@@ -224,6 +224,35 @@ class PostgresBackend:
     def after_dml(self):
         return "GET DIAGNOSTICS %s = ROW_COUNT;" % self.ROWCOUNT
 
+    # Oracle's MERGE may name the target's alias in its UPDATE SET list
+    # (SET d.v = s.v); Postgres's MERGE takes the bare column there and
+    # refuses the alias as 'column "d" of relation ... does not exist'.
+    # Only the assigned names lose it -- the values keep theirs.
+    _MERGE_TARGET = re.compile(
+        r'^\s*MERGE\s+INTO\s+(?:"[^"]+"|[\w$#.]+)\s+(?:AS\s+)?("[^"]+"|[A-Za-z_][\w$#]*)',
+        re.IGNORECASE)
+    _UPDATE_SET = re.compile(r"\bTHEN\s+UPDATE\s+SET\b", re.IGNORECASE)
+
+    def dml(self, sql):
+        target = self._MERGE_TARGET.match(sql)
+        if not target:
+            return sql
+        alias = target.group(1)
+        if alias.upper() in ("USING", "ON"):
+            return sql
+        assigned = re.compile(r"(^|,)(\s*)%s\s*\.\s*" % re.escape(alias), re.IGNORECASE)
+        out, at = [], 0
+        for head in self._UPDATE_SET.finditer(sql):
+            stop = re.compile(r"\bWHEN\b|\bDELETE\b|\bWHERE\b", re.IGNORECASE).search(sql, head.end())
+            end = stop.start() if stop else len(sql)
+            out.append(sql[at:head.end()])
+            items = _split_top_level(sql[head.end():end])
+            out.append(",".join(assigned.sub(r"\1\2", item, count=1) if "=" in item else item
+                                for item in items))
+            at = end
+        out.append(sql[at:])
+        return "".join(out)
+
     # Explicit cursors.  PL/pgSQL has one FOUND for everything, which the next
     # statement overwrites; Oracle keeps %FOUND per cursor.  So each cursor gets
     # its own flags, set straight after the statement that changes them.
@@ -485,3 +514,23 @@ class PostgresBackend:
 
 def _no_binds(name):
     return (False, None)
+
+
+def _split_top_level(text):
+    """``text`` split at commas outside brackets and quotes, commas kept out."""
+    items, depth, quote, start = [], 0, None, 0
+    for i, ch in enumerate(text):
+        if quote:
+            if ch == quote:
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            items.append(text[start:i])
+            start = i + 1
+    items.append(text[start:])
+    return items
