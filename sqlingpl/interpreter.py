@@ -242,6 +242,10 @@ class Interpreter:
         self.in_script = False      # SET ECHO shows a script, not the prompt
         self.directories = {}       # CREATE DIRECTORY: alias -> path
         self._temp_tables_exist = False
+        # PRIVATE temporary tables (ORA$PTT_) this session made: NAME -> the
+        # commit rule. Kept here, not in the shared catalog -- in Oracle the
+        # definition itself is the session's.
+        self._private_temp = {}
         # Simple-view mappings, recorded at CREATE VIEW time.  Set up
         # before the engine is opened because install_dictionary() runs
         # a batch of CREATE VIEW during init, and each of those lands
@@ -482,6 +486,7 @@ class Interpreter:
         tables from before the first EXIT and lost the rest without a word.
         """
         self.should_exit = False
+        self.sync_session_temp_tables()
         code = self.run_program(self.parse_source(source, source_name))
         self.retry_deferred()
         return code
@@ -967,10 +972,9 @@ class Interpreter:
             self.spool_stop()
         except Exception:
             pass
-        try:
-            self.clear_temp_tables(None)
-        except Exception:
-            pass
+        # No temporary table is emptied here: each session's rows are in its
+        # own copy, which ends with the connection. Emptying the shared table
+        # took every other session's rows with it.
         try:
             self.engine.close(commit=self.exit_action != "ROLLBACK")
         except Exception:
@@ -1733,6 +1737,7 @@ class Interpreter:
             self.catalog.ensure_contexts()
             self.catalog.backfill_triggers(triggers.parse, session_user())
             self._temp_tables_exist = bool(self.catalog.temp_tables())
+            self.sync_session_temp_tables()
         except PlsqlError:
             return                     # read-only, or another engine's file
         if self.engine.sequences is not None:
@@ -1767,17 +1772,37 @@ class Interpreter:
         Run before the commit so the disposal is part of the same
         transaction, matching Oracle.
         """
-        if not self._temp_tables_exist:
-            return
-        for name in self.catalog.temp_tables(on_commit):
+        names = [n for n, rule in self._private_temp.items() if rule == on_commit]
+        if self._temp_tables_exist:
+            names += [n for n in self.catalog.temp_tables(on_commit)
+                      if not self._is_private_temp(n)]
+        for name in names:
             try:
                 if on_commit == "DROP":
                     self.engine.execute("DROP TABLE IF EXISTS %s" % name)
-                    self.catalog.forget_temp_table(name)
+                    if self._private_temp.pop(name.upper(), None) is None:
+                        self.catalog.forget_temp_table(name)
                 else:
+                    # This session's copy: the database finds it first.
                     self.engine.execute("DELETE FROM %s" % name)
             except PlsqlError:
                 continue
+
+    def sync_session_temp_tables(self):
+        """A copy, on this connection, of each global temporary table -- the
+        ones made by other sessions since this one opened included."""
+        try:
+            names = self.catalog.temp_tables()
+        except Exception:
+            return
+        if names:
+            self._temp_tables_exist = True
+        for name in names:
+            if not self._is_private_temp(name):
+                self.engine.make_session_temp(name)
+
+    def _is_private_temp(self, name):
+        return str(name).rpartition(".")[2].strip('"').upper().startswith(self._PRIVATE_TEMP_PREFIX)
 
     _PRIVATE_TEMP_PREFIX = "ORA$PTT_"
 
@@ -1809,11 +1834,21 @@ class Interpreter:
                     "ORA-14451: private temporary table name %s does "
                     "not start with the required prefix %s"
                     % (item.name, self._PRIVATE_TEMP_PREFIX))
+        if scope == "PRIVATE":
+            # The session's alone, definition and rows: a temporary table of
+            # this connection, gone at its end.
+            self.engine.execute("%s %s (%s)" % (self.engine.adapter.temp_table_create,
+                                                item.name, item.body))
+            self.engine.invalidate_schema_cache()
+            self._private_temp[item.name.upper()] = on_commit
+            self.report("Table created.")
+            return
         self.engine.execute("CREATE TABLE %s (%s)" % (item.name, item.body))
         self.engine.invalidate_schema_cache()
         self.catalog.record_temp_table(item.name, on_commit)
         self._temp_tables_exist = True
         self.commit_ddl()
+        self.engine.make_session_temp(item.name)
         self.report("Table created.")
 
     def create_materialized_view(self, item):

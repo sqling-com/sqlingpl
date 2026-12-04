@@ -1629,7 +1629,7 @@ schema export runs from end to end:
 | | |
 |---|---|
 | Built for real | `TABLE`, `INDEX`, `VIEW`, `SEQUENCE`, `SYNONYM`, `USER`, `PACKAGE`, `PACKAGE BODY`, `PROCEDURE`, `FUNCTION`, `DIRECTORY` |
-| `GLOBAL TEMPORARY TABLE` | a permanent table whose rows are discarded where Oracle discards them |
+| `GLOBAL TEMPORARY TABLE` | a permanent definition, with each session's rows in a private copy of its own |
 | `MATERIALIZED VIEW` | made as a plain view — same rows, never stale, and the `REFRESH` clauses have nothing to do |
 | Kept as source, and run | `TRIGGER` (fired around DML), `TYPE` and `TYPE BODY` (objects and their methods) — visible in `USER_OBJECTS` and `USER_SOURCE`, and a trigger's header in `USER_TRIGGERS` |
 | Enforced or recorded | primary and unique keys become real unique indexes; foreign keys and checks are recorded |
@@ -1637,23 +1637,33 @@ schema export runs from end to end:
 
 A global temporary table splits what the engines join: in Oracle the
 *definition* is permanent and belongs to the schema, while the *rows* belong
-to a session and a transaction. A plain `CREATE TEMPORARY TABLE` would keep
-the rows and lose the definition, so the table is made permanent and the rows
-are cleared where Oracle clears them — at each `COMMIT` for `ON COMMIT DELETE
-ROWS`, and at the end of the session either way:
+to the session that wrote them. A plain `CREATE TEMPORARY TABLE` would keep
+the rows private but lose the definition; a plain table would keep the
+definition but share the rows. So both are made: the table itself is
+permanent and stays empty — it is what `USER_TABLES` lists and what every
+session finds — and each session writes to a temporary copy of it that the
+database looks at first. Another session never sees those rows, and they end
+with the session that wrote them:
 
 ```console
+-- session A
 SQL> CREATE GLOBAL TEMPORARY TABLE taxable_emp (empno number(5), ...)
-  2    ON COMMIT DELETE ROWS;
+  2    ON COMMIT PRESERVE ROWS;
 SQL> INSERT INTO taxable_emp VALUES (1,'Alice',5000,500);
-SQL> SELECT COUNT(*) FROM taxable_emp;    -- 1
 SQL> COMMIT;
-SQL> SELECT COUNT(*) FROM taxable_emp;    -- 0
+SQL> SELECT COUNT(*) FROM taxable_emp;    -- 1
+
+-- session B, at the same time
+SQL> SELECT COUNT(*) FROM taxable_emp;    -- 0: A's row is A's
 ```
 
-The clearing happens *before* the commit, so it is part of the same
-transaction, which is where Oracle puts it. A session killed outright may
-leave rows behind; the next session clears them on its way out.
+`ON COMMIT DELETE ROWS` (the default) also empties the session's copy at each
+`COMMIT`, before the commit itself, so the clearing is part of the same
+transaction, which is where Oracle puts it. A session that opened before the
+table was created gets its copy at its next statement. `DROP TABLE` drops the
+definition and the session's copy together. A `PRIVATE TEMPORARY TABLE`
+(`ORA$PTT_` names) is the session's alone, definition and rows, and goes when
+the session ends unless `ON COMMIT DROP DEFINITION` takes it sooner.
 
 `CREATE DIRECTORY` is honoured rather than ignored, because `UTL_FILE` opens
 through it: Oracle names a directory object, not a path, and a script that

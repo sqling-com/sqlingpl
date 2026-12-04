@@ -1117,3 +1117,23 @@ def test_a_data_pump_style_row(database):
     assert "ERROR" not in out and "ORA-" not in out, out
     for want in ("2024-02-29 13:14:15", "13:14:15", "Ωmega", "1.25", "12-3"):
         assert want in out, (want, out)
+
+
+@live
+def test_global_temporary_table_rows_are_private_to_each_session(database):
+    # MariaDB refuses CREATE TEMPORARY TABLE t LIKE t; the copy is made from
+    # the table's own SHOW CREATE TABLE instead.
+    from sqlingpl.interpreter import Interpreter
+    def open_session():
+        return Interpreter(database=_url(database), db_engine="mariadb", capture_output=True)
+    def count(s):
+        return int(s.query("SELECT COUNT(*) FROM gtt")[1][0][0])
+    a = open_session()
+    a.run_source("CREATE GLOBAL TEMPORARY TABLE gtt (id NUMBER) ON COMMIT PRESERVE ROWS;\n"
+                 "INSERT INTO gtt VALUES (1);\nCOMMIT;")
+    b = open_session()
+    assert count(b) == 0
+    b.run_source("INSERT INTO gtt VALUES (2);\nCOMMIT;")
+    b.close()
+    assert count(a) == 1
+    a.close()

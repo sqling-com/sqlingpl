@@ -1503,6 +1503,26 @@ class MariaDbAdapter(EngineAdapter):
     """MariaDB (10.6 or later; developed against 12.3) via ``pymysql``."""
 
     name = "mariadb"
+
+    # A TEMPORARY table hides the permanent one of its name for this
+    # connection, qualified or not, so nothing needs routing.
+    temp_table_create = "CREATE TEMPORARY TABLE"
+
+    def session_temp_table(self, engine, owner, name):
+        # Not CREATE TEMPORARY TABLE t LIKE t: MariaDB refuses a source with
+        # the new table's own name ("Not unique table/alias"). The table's own
+        # CREATE, made TEMPORARY, keeps its keys and defaults as LIKE would.
+        target = "%s.%s" % (owner, name) if owner else name
+        rows = engine.execute("SHOW CREATE TABLE %s" % target, fetch=True, internal=True).rows
+        if not rows or len(rows[0]) < 2:
+            return None
+        ddl = re.sub(r'^\s*CREATE\s+TABLE\s+(?:"[^"]+"|`[^`]+`|\S+)',
+                     "CREATE TEMPORARY TABLE IF NOT EXISTS %s" % target, rows[0][1], count=1,
+                     flags=re.IGNORECASE)
+        return ddl, None
+
+    def session_temp_drop(self, owner, name):
+        return "DROP TEMPORARY TABLE IF EXISTS %s" % ("%s.%s" % (owner, name) if owner else name)
     label = "MariaDB"
     file_backed = False
 

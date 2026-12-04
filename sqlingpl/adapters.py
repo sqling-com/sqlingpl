@@ -561,6 +561,25 @@ class EngineAdapter:
     #: Postgres folds them to lowercase like everything else.
     strip_oracle_quotes: bool = False
 
+    # A global temporary table's rows belong to the session that wrote them
+    # (Oracle). Each engine here has a per-connection temporary table that a
+    # permanent one of the same name hides behind, so the shared table keeps
+    # the definition and each session gets a private copy of it.
+    #: How CREATE spells a per-connection table on this engine.
+    temp_table_create = "CREATE TEMP TABLE"
+
+    def session_temp_table(self, engine, owner, name):
+        """``(ddl, reference)`` making this session's own copy of the global
+        temporary table ``owner.name``, or None when there is nothing to copy
+        (the database keeps the rows private itself, as Oracle does, or the
+        table is not there).  ``reference`` is what a schema-qualified name is
+        routed to, None when the qualified name finds the copy anyway."""
+        return None
+
+    def session_temp_drop(self, owner, name):
+        """SQL dropping this session's copy of ``owner.name``."""
+        return None
+
     # ------------------------------------------------------------------
     # More lifecycle & dialect methods land here in the follow-up phases.
     # Everything below this line is intentionally left as branchy code
@@ -596,6 +615,29 @@ class SqliteAdapter(EngineAdapter):
     """
 
     name = "sqlite"
+
+    def session_temp_table(self, engine, owner, name):
+        # The temp schema is searched before main and every attached file, so
+        # a bare name finds the copy; OWNER.NAME is routed to temp."NAME".
+        connection = engine.connection
+        databases = [row[1] for row in connection.execute("PRAGMA database_list").fetchall()
+                     if row[1] != "temp"]
+        if owner:
+            databases = [d for d in databases if d.lower() == owner.lower()] or databases
+        if connection.execute("SELECT 1 FROM sqlite_temp_master WHERE lower(name) = lower(?)",
+                              (name,)).fetchone():
+            return None                  # a temp object of that name already
+        for database in databases:
+            row = connection.execute(
+                'SELECT sql FROM "%s".sqlite_master WHERE type = \'table\' '
+                'AND lower(name) = lower(?)' % database.replace('"', ''), (name,)).fetchone()
+            if row and row[0]:
+                return (_session_copy_ddl(row[0], 'CREATE TEMP TABLE "%s" (' % name),
+                        'temp."%s"' % name)
+        return None
+
+    def session_temp_drop(self, owner, name):
+        return 'DROP TABLE IF EXISTS temp."%s"' % name
     label = "SQLite"
 
     # SQLite refuses a bare OFFSET; the rewrite adds LIMIT -1 before it.
@@ -924,6 +966,22 @@ class DuckdbAdapter(EngineAdapter):
     """
 
     name = "duckdb"
+
+    def session_temp_table(self, engine, owner, name):
+        # Temporary tables live in the temp catalog, searched first -- for a
+        # name qualified main.NAME too; another schema's is routed.
+        rows = engine.connection.execute(
+            "SELECT schema_name, sql FROM duckdb_tables() "
+            "WHERE NOT temporary AND lower(table_name) = lower(?)", [name]).fetchall()
+        if owner:
+            rows = [r for r in rows if r[0].lower() == owner.lower()] or rows
+        if not rows or not rows[0][1]:
+            return None
+        return (_session_copy_ddl(rows[0][1], 'CREATE TEMP TABLE IF NOT EXISTS "%s" (' % name),
+                'temp.main."%s"' % name)
+
+    def session_temp_drop(self, owner, name):
+        return 'DROP TABLE IF EXISTS temp.main."%s"' % name
     label = "DuckDB"
 
     needs_explicit_recursive_with = True
@@ -1288,6 +1346,16 @@ class PostgresAdapter(EngineAdapter):
     """
 
     name = "postgres"
+
+    def session_temp_table(self, engine, owner, name):
+        # pg_temp is searched before every other schema; LIKE ... INCLUDING
+        # ALL carries the defaults, keys and checks over.
+        source = "%s.%s" % (owner, name) if owner else name
+        return ("CREATE TEMP TABLE IF NOT EXISTS %s (LIKE %s INCLUDING ALL)" % (name, source),
+                "pg_temp.%s" % name)
+
+    def session_temp_drop(self, owner, name):
+        return "DROP TABLE IF EXISTS pg_temp.%s" % name
     label = "PostgreSQL"
     file_backed = False
 
@@ -2718,3 +2786,12 @@ def register_adapter(name: str, adapter_cls) -> None:
     """Add a custom adapter class under ``name``. Used by tests and by
     hosts that want to plug in their own dialect."""
     _ADAPTERS[name.lower()] = adapter_cls
+
+
+_SESSION_COPY_HEAD = re.compile(
+    r'^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[^(]+\(', re.IGNORECASE)
+
+
+def _session_copy_ddl(create_sql, head):
+    """A table's own CREATE TABLE text, made to create ``head``'s table."""
+    return _SESSION_COPY_HEAD.sub(lambda m: head, create_sql, count=1).rstrip().rstrip(";")

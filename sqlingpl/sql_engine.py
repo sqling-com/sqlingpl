@@ -4840,6 +4840,12 @@ class SqlEngine:
         # Views that read another schema, kept as TEMP views on SQLite:
         # (OWNER, VIEW) -> the temp view's name.  See cross_views.
         self.temp_views = {}
+        # This connection's own copies of the global temporary tables:
+        # (OWNER or None, NAME) -> what OWNER.NAME is routed to (None when the
+        # qualified name finds the copy by itself, or there is no copy).
+        # Tables made since the last statement wait in _pending_session_temp.
+        self.session_temp = {}
+        self._pending_session_temp = []
         self._restoring_views = False
         self.created_schemas = []
         self._owns_connection = connection is None
@@ -5009,12 +5015,15 @@ class SqlEngine:
 
     def _open(self):
         self.adapter.open(self)
+        # A new connection has no temporary tables of its own yet.
+        self.session_temp = {}
         self._column_cache.clear()
         self._scale_cache.clear()
 
     def _adopt(self, connection):
         """Install the Oracle function set into a connection we did not open."""
         self.adapter.adopt(self, connection)
+        self.session_temp = {}
         self._column_cache.clear()
         self._scale_cache.clear()
 
@@ -6602,6 +6611,81 @@ class SqlEngine:
         r"^\s*DROP\s+VIEW\s+(?:IF\s+EXISTS\s+)?"
         r"(?P<owner>\"[^\"]+\"|[A-Za-z_][\w$#]*)\s*\.\s*(?P<name>\"[^\"]+\"|[A-Za-z_][\w$#]*)",
         re.IGNORECASE)
+
+    def make_session_temp(self, name):
+        """This connection's own copy of the global temporary table ``name``.
+
+        Oracle keeps such a table's rows private to the session that wrote
+        them: another session sees none of them, and its end takes only its
+        own.  The shared table here holds the definition; each connection
+        gets a temporary table of the same name, which the database finds
+        first, so the rows go there and leave with the connection.
+        """
+        owner, _dot, bare = str(name).rpartition(".")
+        owner, bare = owner.strip('"').upper() or None, bare.strip('"').upper()
+        key = (owner, bare)
+        if key in self.session_temp:
+            return
+        # Marked first: the CREATE below comes back through route_session_temp.
+        self.session_temp[key] = None
+        try:
+            made = self.adapter.session_temp_table(self, owner, bare)
+            if made is not None:
+                self.execute(made[0], internal=True)
+                self.invalidate_schema_cache()
+        except Exception:
+            made = None                          # the table is gone, or read-only
+        self.session_temp[key] = made[1] if made else None
+
+    _DROP_TABLE_HEAD = re.compile(
+        r'^\s*DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?P<name>(?:"[^"]+"|[\w$#]+)'
+        r'(?:\s*\.\s*(?:"[^"]+"|[\w$#]+))?)', re.IGNORECASE)
+
+    def route_session_temp(self, sql):
+        """``OWNER.NAME`` to this connection's copy of that global temporary
+        table, where the qualified name would reach past it; a DROP TABLE of
+        one drops the copy first, so the shared definition goes too."""
+        pending, self._pending_session_temp = self._pending_session_temp, []
+        for name in pending:
+            self.make_session_temp(name)
+        if not self.session_temp:
+            return sql
+        dropped = self._DROP_TABLE_HEAD.match(sql)
+        if dropped is not None:
+            owner, _dot, bare = dropped.group("name").replace(" ", "").rpartition(".")
+            owner, bare = owner.strip('"').upper() or None, bare.strip('"').upper()
+            for key in dict.fromkeys([(owner, bare), (None, bare)]):
+                if key in self.session_temp:
+                    # Forgotten first: dropping the copy is a DROP TABLE too.
+                    del self.session_temp[key]
+                    drop = self.adapter.session_temp_drop(*key)
+                    if drop:
+                        try:
+                            self.execute(drop, internal=True)
+                        except Exception:
+                            pass
+                    if self.plsql is not None:
+                        try:
+                            self.plsql.catalog.forget_temp_table(
+                                "%s.%s" % key if key[0] else bare)
+                        except Exception:
+                            pass
+                    self.invalidate_schema_cache()
+            return sql
+        names = {key: ref for key, ref in self.session_temp.items() if key[0] and ref}
+        if not names:
+            return sql
+        ident = r'(?:"(?P<{0}q>[^"]+)"|(?P<{0}b>[A-Za-z_][\w$#]*))'
+        pattern = re.compile(
+            r'(?<![\w$#."])' + ident.format("o") + r'\s*\.\s*' + ident.format("v")
+            + r'(?![\w$#"(])')
+
+        def sub(m):
+            owner = (m.group("oq") or m.group("ob")).upper()
+            table = (m.group("vq") or m.group("vb")).upper()
+            return names.get((owner, table)) or m.group(0)
+
+        return _sub_outside_string_literals(pattern, sub, sql)
 
     def route_temp_views(self, sql):
         """``OWNER.VIEW`` -> ``temp."VIEW"`` for each view kept as a temp view.
@@ -8813,12 +8897,16 @@ class SqlEngine:
             tail_text = sql[tail_match.start():tail_match.end()]
             sql = sql[:tail_match.start()] + sql[tail_match.end():]
         # Strip the GLOBAL / PRIVATE + TEMPORARY keywords so the
-        # backend sees a plain CREATE TABLE.
+        # backend sees a plain CREATE TABLE -- or, for PRIVATE, a table of
+        # this connection alone.
         prefix = sql[:head.start("scope")]
         rest = sql[head.end("scope"):]
         rest = re.sub(r"^\s+TEMPORARY", "", rest, count=1,
                       flags=re.IGNORECASE)
         sql = prefix.rstrip() + rest
+        if scope == "PRIVATE":
+            sql = re.sub(r"^(\s*)CREATE\s+TABLE", lambda m: m.group(1) + self.adapter.temp_table_create,
+                         sql, count=1, flags=re.IGNORECASE)
         # Record the commit policy if we have an interpreter attached.
         if self.plsql is not None and scope == "PRIVATE":
             bare = name.rpartition(".")[2].strip('"').upper()
@@ -8828,12 +8916,16 @@ class SqlEngine:
                     "ORA-14451: private temporary table name %s does "
                     "not start with the required prefix ORA$PTT_"
                     % name)
-        if self.plsql is not None:
+        if self.plsql is not None and scope == "PRIVATE":
+            self.plsql._private_temp[name.upper()] = on_commit
+        elif self.plsql is not None:
             try:
                 self.plsql.catalog.record_temp_table(name, on_commit)
                 self.plsql._temp_tables_exist = True
             except Exception:
                 pass
+            # Its copy for this session, made before the next statement.
+            self._pending_session_temp.append(name)
         return sql
 
     def _execute_database_link(self, action, link):
@@ -9675,6 +9767,7 @@ class SqlEngine:
         sql = rewrite_q_strings(sql)
         sql = rewrite_oracle_literals(sql, self.adapter.name)
         sql = self.route_temp_views(sql)
+        sql = self.route_session_temp(sql)
         # ``DATE '2024-01-15'`` / ``TIMESTAMP '2024-01-15 10:00:00'`` on an
         # engine that doesn't know the typed-literal grammar (SQLite):
         # drop the keyword and keep the ISO string, which the engine (and
@@ -10585,6 +10678,7 @@ class SqlEngine:
         # routes OWNER.VIEW to them, a cursor did not -- every FOR loop over PURCH.USERS_V
         # failed "no such table" while SELECT ... INTO the same view worked (AMENDMENTS.fmb).
         sql = self.route_temp_views(sql)
+        sql = self.route_session_temp(sql)
         # And Oracle's quoted upper-case names, on an engine that folds to lower
         # case: FOR r IN (SELECT "ENAME" FROM "EMP") found no such table on
         # Postgres while SELECT ... INTO the same query worked.
