@@ -1148,11 +1148,11 @@ _SHARED = {
     # SYS_CONTEXT, which reads them straight out of the session rather than
     # from a table.
     "DBA_CONTEXT": """
-        SELECT namespace, schema_name AS schema, package, context_type AS type
+        SELECT namespace, schema_name AS "schema", "package", context_type AS type
           FROM %(context)s
     """,
     "ALL_CONTEXT": """
-        SELECT namespace, schema_name AS schema, package
+        SELECT namespace, schema_name AS "schema", "package"
           FROM %(context)s
     """,
     "DBA_ROLES": """
@@ -1600,7 +1600,7 @@ def definitions(engine_name, system="", schema_map=None):
         names = set(built) | {t.upper() for t in (
             SOURCE_TABLE, COMMENT_TABLE, SEQUENCE_TABLE, CONSTRAINT_TABLE,
             TRIGGER_TABLE, LINK_TABLE, USER_TABLE, ROLE_TABLE, GRANT_TABLE,
-            "SQLINGPL_SCHEMA")}
+            CONTEXT_TABLE, "SQLINGPL_SCHEMA")}
         built = {name: qualify_names(select, names, system.rstrip("."))
                  for name, select in built.items()}
     return built

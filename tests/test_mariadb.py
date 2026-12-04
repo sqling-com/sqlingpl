@@ -1137,3 +1137,32 @@ def test_global_temporary_table_rows_are_private_to_each_session(database):
     b.close()
     assert count(a) == 1
     a.close()
+
+
+@live
+def test_every_dictionary_view_is_built(database):
+    # The catalog's context table had a column named PACKAGE, reserved in
+    # MariaDB's Oracle mode: its CREATE failed, setup stopped there, and no
+    # dictionary view was made at all -- and a view that fails is skipped in
+    # silence, so count them.
+    import pymysql
+    from sqlingpl import dictionary
+    from sqlingpl.interpreter import Interpreter
+    interp = Interpreter(database=_url(database), db_engine="mariadb", capture_output=True)
+    try:
+        wanted = dictionary.definitions("mariadb", interp.engine.system, interp.engine.schema_map)
+        target = parse_target(SERVER)
+        target.pop("database")
+        connection = pymysql.connect(autocommit=True, **target)
+        try:
+            cursor = connection.cursor()
+            cursor.execute("SELECT lower(table_name) FROM information_schema.views "
+                           "WHERE table_schema = %s", (mariadb.catalog_for(database),))
+            built = {row[0] for row in cursor.fetchall()}
+        finally:
+            connection.close()
+        assert sorted(n for n in wanted if n.lower() not in built) == []
+        interp.run_source("CREATE CONTEXT app_ctx USING app_pkg;")
+        assert interp.query('SELECT namespace, "package" FROM all_context')[1] == [("APP_CTX", "APP_PKG")]
+    finally:
+        interp.close()

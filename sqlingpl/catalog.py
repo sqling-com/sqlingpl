@@ -207,11 +207,14 @@ CONTEXT_TABLE = "sqlingpl_context"
 # writes out. ``context_type`` mirrors Oracle's column: ACCESSED LOCALLY is the
 # default, ACCESSED GLOBALLY and INITIALIZED EXTERNALLY / GLOBALLY the clauses
 # a declaration may carry.
+# "package" is quoted: PACKAGE is a reserved word in MariaDB's Oracle mode, and
+# the CREATE failing there took every dictionary view with it (install stops at
+# the first catalog table it cannot make).
 _CONTEXT_DDL = """
 CREATE TABLE IF NOT EXISTS %s (
     namespace     VARCHAR PRIMARY KEY,
     schema_name   VARCHAR,
-    package       VARCHAR NOT NULL,
+    "package"     VARCHAR NOT NULL,
     context_type  VARCHAR DEFAULT 'ACCESSED LOCALLY' NOT NULL,
     created       VARCHAR
 )
@@ -805,7 +808,7 @@ class Catalog:
         if replace:
             self._exec("DELETE FROM %s WHERE namespace = ?" % table, [ns])
         self._exec(
-            "INSERT INTO %s (namespace, schema_name, package, context_type, created)"
+            'INSERT INTO %s (namespace, schema_name, "package", context_type, created)'
             " VALUES (?, ?, ?, ?, ?)" % table,
             [ns, (schema or None) and str(schema).upper(), str(package).upper(),
              context_type,
@@ -834,7 +837,7 @@ class Catalog:
         """The package a namespace is bound to, or None when undeclared."""
         self.ensure_contexts()
         found = self._exec(
-            "SELECT package FROM %s WHERE namespace = ?" % self.table(CONTEXT_TABLE),
+            'SELECT "package" FROM %s WHERE namespace = ?' % self.table(CONTEXT_TABLE),
             [str(namespace).upper()], fetch=True)
         return found.rows[0][0] if found.rows else None
 
