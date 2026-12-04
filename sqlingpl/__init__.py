@@ -40,7 +40,7 @@ from .parser import parse
 from .sqlldr import load_from_control
 from .types import to_display, to_plsql
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"
 __all__ = [
     "Interpreter", "parse", "run",
     "PlsqlError", "PlsqlSyntaxError",
