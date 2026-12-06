@@ -9875,6 +9875,8 @@ class SqlEngine:
                 sql, backend=self.adapter.name)
         if self.adapter.needs_explicit_recursive_with:
             sql = _ensure_recursive_with(sql)
+        if self.adapter.name in ("sqlite", "duckdb"):
+            sql = rewrite_extract(sql, self.adapter.name)
         sql = self.rewrite_integer_division(
             self.rewrite_ddl_types(
                 self.strip_storage_clauses(
@@ -10732,6 +10734,9 @@ class SqlEngine:
         sql = self.strip_export_quotes(sql)
         # And Oracle's division: SELECT 7/2 in a FOR loop was 3 on SQLite (3.5 in
         # SELECT ... INTO), and d - 1/24 an hour earlier only outside a cursor.
+        # And EXTRACT, which SQLite has not got (execute() rewrites it too).
+        if self.adapter.name in ("sqlite", "duckdb"):
+            sql = rewrite_extract(sql, self.adapter.name)
         sql = self.rewrite_integer_division(sql)
         # And the set operators: FOR r IN (SELECT ... MINUS SELECT ...) reached
         # SQLite as MINUS, a syntax error there (execute() says EXCEPT).
@@ -11199,6 +11204,50 @@ def _alias_follows(sql, position):
     return word.startswith('"') or word.upper() not in _SQL_WORDS | {
         "WHERE", "GROUP", "ORDER", "CONNECT", "START", "UNION", "MINUS", "INTERSECT", "EXCEPT",
         "FETCH", "OFFSET", "FOR", "WINDOW", "MODEL", "PIVOT", "UNPIVOT", "RETURNING", "LIMIT"}
+
+
+# EXTRACT(field FROM value) as SQLite has it: strftime, which reads the ISO
+# text a date is kept as here. Oracle returns a number; SECOND keeps its
+# fraction, as Oracle's does for a TIMESTAMP.
+_EXTRACT_FIELDS = {"YEAR": "%Y", "MONTH": "%m", "DAY": "%d",
+                   "HOUR": "%H", "MINUTE": "%M"}
+_EXTRACT_HEAD = re.compile(r"\bEXTRACT\s*\(", re.IGNORECASE)
+_EXTRACT_BODY = re.compile(r"^\s*(YEAR|MONTH|DAY|HOUR|MINUTE|SECOND)\s+FROM\s+(.+?)\s*$",
+                           re.IGNORECASE | re.DOTALL)
+
+
+def rewrite_extract(sql, dialect="sqlite"):
+    """``EXTRACT(YEAR FROM d)`` -> ``CAST(strftime('%Y', d) AS INTEGER)`` for
+    SQLite, which has no EXTRACT: the statement was a syntax error at FROM.
+    DuckDB has EXTRACT, but its SECOND is a whole number (30 for 30.25), so
+    there SECOND alone is taken from the microseconds.  A field this cannot
+    map (TIMEZONE_HOUR ...) is left for the engine."""
+    if "extract" not in sql.lower():
+        return sql
+    code = re.sub(r"'(?:[^']|'')*'", lambda m: "'" + " " * (len(m.group(0)) - 2) + "'", sql)
+    out, at = [], 0
+    for m in _EXTRACT_HEAD.finditer(code):
+        if m.start() < at:
+            continue                                   # inside one already rewritten
+        open_at = m.end() - 1
+        inner, after = _balanced(sql, open_at)
+        body = _EXTRACT_BODY.match(inner) if inner is not None else None
+        if body is None:
+            continue
+        field, value = body.group(1).upper(), rewrite_extract(body.group(2), dialect)
+        if dialect == "duckdb":
+            if field != "SECOND":
+                continue                               # DuckDB's own is right
+            text = "(date_part('microseconds', %s) / 1000000.0)" % value
+        elif field == "SECOND":
+            text = "CAST(strftime('%%f', %s) AS REAL)" % value
+        else:
+            text = "CAST(strftime('%s', %s) AS INTEGER)" % (_EXTRACT_FIELDS[field], value)
+        out.append(sql[at:m.start()])
+        out.append(text)
+        at = after
+    out.append(sql[at:])
+    return "".join(out)
 
 
 def _balanced(sql, open_position):
