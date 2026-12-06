@@ -504,11 +504,24 @@ def _new_time(args):
 
 
 def _months_between(args):
+    """Oracle's rule, as builtins' MONTHS_BETWEEN (PL/SQL) has it: a whole
+    number when the two days of the month are the same or both are the last
+    day of their month (28-FEB-07 and 30-NOV-06 are 3, not 2.935...);
+    otherwise the remainder over a 31-day month, time of day included."""
+    import calendar
     later, earlier = _d(args[0]), _d(args[1])
     if later is None or earlier is None:
         return None
     months = (later.year - earlier.year) * 12 + (later.month - earlier.month)
-    return _tidy(months + (later.day - earlier.day) / 31.0)
+    if later.day == earlier.day or (
+            later.day == calendar.monthrange(later.year, later.month)[1]
+            and earlier.day == calendar.monthrange(earlier.year, earlier.month)[1]):
+        return _tidy(float(months))
+    seconds = ((later.day - earlier.day) * 86400
+               + (getattr(later, "hour", 0) - getattr(earlier, "hour", 0)) * 3600
+               + (getattr(later, "minute", 0) - getattr(earlier, "minute", 0)) * 60
+               + (getattr(later, "second", 0) - getattr(earlier, "second", 0)))
+    return _tidy(months + seconds / (31.0 * 86400))
 
 
 def _last_day(args):

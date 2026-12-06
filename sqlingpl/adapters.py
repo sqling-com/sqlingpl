@@ -1783,14 +1783,19 @@ class PostgresAdapter(EngineAdapter):
          "WHEN 'MI' THEN date_trunc('minute', d + interval '30 seconds') "
          "ELSE date_trunc('day', d + interval '12 hours') END::timestamp",
          "IMMUTABLE"),
-        # MONTHS_BETWEEN: Oracle's formula -- year and month diffs plus
-        # day-difference / 31 for the fractional remainder.  Matches
-        # Oracle when both dates share a day-of-month (returns a whole
-        # number) and approximates for the fractional case.
+        # MONTHS_BETWEEN: Oracle's formula -- year and month diffs, a whole
+        # number when the days of the month are the same or both are the
+        # last day of their month (28-FEB-07 and 30-NOV-06 are 3), else the
+        # remainder over a 31-day month, time of day included.
         ("months_between", "d1 timestamp, d2 timestamp", "numeric",
          "SELECT (EXTRACT(YEAR FROM d1) - EXTRACT(YEAR FROM d2)) * 12"
          " + (EXTRACT(MONTH FROM d1) - EXTRACT(MONTH FROM d2))"
-         " + (EXTRACT(DAY FROM d1) - EXTRACT(DAY FROM d2)) / 31.0",
+         " + CASE WHEN EXTRACT(DAY FROM d1) = EXTRACT(DAY FROM d2)"
+         " OR (d1::date = (date_trunc('month', d1) + interval '1 month - 1 day')::date"
+         " AND d2::date = (date_trunc('month', d2) + interval '1 month - 1 day')::date)"
+         " THEN 0"
+         " ELSE ((EXTRACT(DAY FROM d1) - EXTRACT(DAY FROM d2)) * 86400"
+         " + EXTRACT(EPOCH FROM d1::time) - EXTRACT(EPOCH FROM d2::time)) / (31.0 * 86400) END",
          "IMMUTABLE"),
         # LAST_DAY(d): last day of d's month.  Postgres has date_trunc but
         # no equivalent one-shot; ``month + 1 - 1 day`` is the standard idiom.

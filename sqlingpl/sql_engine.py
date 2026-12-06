@@ -9877,6 +9877,8 @@ class SqlEngine:
             sql = _ensure_recursive_with(sql)
         if self.adapter.name in ("sqlite", "duckdb"):
             sql = rewrite_extract(sql, self.adapter.name)
+        if self.adapter.name == "mariadb":
+            sql = rewrite_dmon_literals(sql)
         sql = self.rewrite_integer_division(
             self.rewrite_ddl_types(
                 self.strip_storage_clauses(
@@ -10737,6 +10739,8 @@ class SqlEngine:
         # And EXTRACT, which SQLite has not got (execute() rewrites it too).
         if self.adapter.name in ("sqlite", "duckdb"):
             sql = rewrite_extract(sql, self.adapter.name)
+        if self.adapter.name == "mariadb":
+            sql = rewrite_dmon_literals(sql)
         sql = self.rewrite_integer_division(sql)
         # And the set operators: FOR r IN (SELECT ... MINUS SELECT ...) reached
         # SQLite as MINUS, a syntax error there (execute() says EXCEPT).
@@ -11245,6 +11249,47 @@ def rewrite_extract(sql, dialect="sqlite"):
             text = "CAST(strftime('%s', %s) AS INTEGER)" % (_EXTRACT_FIELDS[field], value)
         out.append(sql[at:m.start()])
         out.append(text)
+        at = after
+    out.append(sql[at:])
+    return "".join(out)
+
+
+# A date written as Oracle's default format shows it -- '28-FEB-07' -- as an
+# argument to one of Oracle's date functions. MariaDB reads only ISO text as a
+# date, so MONTHS_BETWEEN('28-feb-07', ...), ADD_MONTHS, LAST_DAY ... were NULL
+# there; SQLite's and DuckDB's functions are sqlingpl's and read it already.
+_DMON_FUNCTIONS = re.compile(
+    r"\b(MONTHS_BETWEEN|ADD_MONTHS|LAST_DAY|NEXT_DAY)\s*\(", re.IGNORECASE)
+_DMON_LITERAL = re.compile(r"'(\d{1,2})-([A-Za-z]{3})-(\d{2}|\d{4})'")
+_MONTHS = {m: i for i, m in enumerate(
+    ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"), 1)}
+
+
+def rewrite_dmon_literals(sql):
+    """``'28-feb-07'`` inside MONTHS_BETWEEN / ADD_MONTHS / LAST_DAY / NEXT_DAY
+    as ``'2007-02-28'``.  A two-digit year is Oracle's RR: 00-49 the 2000s,
+    50-99 the 1900s.  Any other string is left alone."""
+    if not _DMON_FUNCTIONS.search(sql):
+        return sql
+    out, at = [], 0
+    for m in _DMON_FUNCTIONS.finditer(sql):
+        if m.start() < at:
+            continue
+        inner, after = _balanced(sql, m.end() - 1)
+        if inner is None:
+            continue
+
+        def iso(lit):
+            day, mon, year = int(lit.group(1)), lit.group(2).upper(), lit.group(3)
+            if mon not in _MONTHS:
+                return lit.group(0)
+            y = int(year)
+            if len(year) == 2:
+                y += 2000 if y < 50 else 1900
+            return "'%04d-%02d-%02d'" % (y, _MONTHS[mon], day)
+        out.append(sql[at:m.end()])
+        out.append(_DMON_LITERAL.sub(iso, inner))
+        out.append(")")
         at = after
     out.append(sql[at:])
     return "".join(out)

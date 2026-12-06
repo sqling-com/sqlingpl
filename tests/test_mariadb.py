@@ -1199,3 +1199,18 @@ def test_user_synonyms_lists_synonyms(database):
     finally:
         s.close()
 
+
+
+@live
+def test_months_between_and_dd_mon_rr_dates(database):
+    from sqlingpl.interpreter import Interpreter
+    s = Interpreter(database=_url(database), db_engine="mariadb", capture_output=True)
+    try:
+        row = s.query("SELECT MONTHS_BETWEEN('28-feb-07', '30-nov-06'), ADD_MONTHS('30-nov-06', 3), "
+                      "LAST_DAY('15-feb-07'), MONTHS_BETWEEN('15-jun-99', '15-jan-99'), "
+                      "'keep 28-feb-07' FROM dual")[1][0]
+        assert Decimal(str(row[0])) == 3
+        assert str(row[1])[:10] == "2007-02-28" and str(row[2])[:10] == "2007-02-28"
+        assert Decimal(str(row[3])) == 5 and row[4] == "keep 28-feb-07"
+    finally:
+        s.close()
