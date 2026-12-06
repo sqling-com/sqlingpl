@@ -334,6 +334,7 @@ class CreateSynonym(Node):
     line: Optional[int] = None
     public: bool = False
     if_not_exists: bool = False
+    db_link: Optional[str] = None
 
 
 @dataclass

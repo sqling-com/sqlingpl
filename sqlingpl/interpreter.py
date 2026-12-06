@@ -1736,6 +1736,12 @@ class Interpreter:
             # context table, and a session that reads them before any CREATE
             # CONTEXT has to find it there.
             self.catalog.ensure_contexts()
+            # And USER_SYNONYMS / ALL_SYNONYMS read this one.
+            self.catalog.ensure_synonyms()
+            # Postgres reads the session's user from a setting that was set on
+            # CONNECT and ALTER SESSION only: until then every OWNER in the
+            # dictionary, USER_SYNONYMS' filter among them, said WEB_USER.
+            self._seed_pg_session_user()
             self.catalog.backfill_triggers(triggers.parse, session_user())
             self._temp_tables_exist = bool(self.catalog.temp_tables())
             self.sync_session_temp_tables()
@@ -2111,6 +2117,22 @@ class Interpreter:
         if isinstance(value, datetime.date):
             return "DATE '%s'" % value.isoformat()
         return "'%s'" % str(value).replace("'", "''")
+
+    def _seed_pg_session_user(self):
+        """The session's user, as the Postgres dictionary functions read it --
+        the setting alone: the search_path is CONNECT's and ALTER SESSION's to
+        move, and a session that has done neither keeps its own."""
+        from . import adapters as _adapters
+        if not isinstance(self.engine.adapter, _adapters.PostgresAdapter):
+            return
+        name = self._current_user_upper()
+        if not name:
+            return
+        try:
+            self.engine.connection.execute(
+                "SET \"sqlingpl.session_user\" = '%s'" % name.replace("'", "''"))
+        except Exception:
+            self._pg_recover()
 
     def _push_pg_session_user(self, name):
         """Mirror the Python-side session_user to Postgres session state.
@@ -3982,6 +4004,21 @@ class Interpreter:
             return False
 
     def create_synonym(self, item):
+        """``CREATE SYNONYM``, and its row in USER_SYNONYMS / ALL_SYNONYMS:
+        recorded once it is made, by whichever way it was made."""
+        if self._create_synonym(item) == "kept":
+            return                          # IF NOT EXISTS: the one there stays
+        own_schema, _dot, own_name = item.name.rpartition(".")
+        target_schema, _dot, target_name = item.target.rpartition(".")
+        owner = "PUBLIC" if item.public else (own_schema.strip('"') or self._current_user_upper() or "")
+        try:
+            self.catalog.record_synonym(owner, own_name.strip('"'),
+                                        target_schema.strip('"') or self._current_user_upper(),
+                                        target_name.strip('"'), getattr(item, "db_link", None))
+        except PlsqlError:
+            pass                            # a read-only catalog: the synonym still works
+
+    def _create_synonym(self, item):
         """``CREATE SYNONYM`` -- a second name for a table, made as a view.
 
         Not ignorable: every later reference to the synonym would fail.  A
@@ -3994,7 +4031,7 @@ class Interpreter:
             # IF NOT EXISTS (Oracle 23ai): the synonym there already stays as
             # it is, whatever it names; SQL*Plus reports success either way.
             self.report("Synonym created.")
-            return
+            return "kept"
         if getattr(item, "public", False) and own_bare == target_bare \
                 and (self.engine.object_kind(item.target) is not None
                      or self._is_plsql_unit(target_bare, item.target)):
@@ -4134,6 +4171,16 @@ class Interpreter:
         return False
 
     def drop_synonym(self, item):
+        """``DROP [PUBLIC] SYNONYM``, and its row in USER_SYNONYMS goes too."""
+        self._drop_synonym(item)
+        own_schema, _dot, own_name = item.name.rpartition(".")
+        owner = "PUBLIC" if item.public else (own_schema.strip('"') or self._current_user_upper() or "")
+        try:
+            self.catalog.forget_synonym(owner, own_name.strip('"'))
+        except PlsqlError:
+            pass
+
+    def _drop_synonym(self, item):
         """``DROP [PUBLIC] SYNONYM``: the synonym for a package or procedure
         (kept in the catalog), or the view a synonym for a table was made as;
         ORA-01432 / ORA-01434 when there is none, as in Oracle."""

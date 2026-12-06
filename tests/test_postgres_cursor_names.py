@@ -82,3 +82,20 @@ END;
 /
 """)
     assert "v 4" in text and "v 5" in text and "q 5" in text
+
+
+
+def test_user_synonyms_and_drop_synonym_on_postgres(pg):
+    # The dictionary's user was WEB_USER until a CONNECT or ALTER SESSION
+    # (so USER_SYNONYMS showed none), and DROP SYNONYM's lookup passed ? to
+    # psycopg, failed in silence, and said ORA-01434 for one that was there.
+    name = "us_" + uuid.uuid4().hex[:6]
+    pg.run_source("CREATE TABLE %s_t (id NUMBER);\nCREATE SYNONYM %s FOR %s_t;" % (name, name, name))
+    try:
+        rows = pg.query("SELECT table_name FROM user_synonyms WHERE synonym_name = '%s'" % name.upper())[1]
+        assert [r[0] for r in rows] == [name.upper() + "_T"]
+        pg.run_source("DROP SYNONYM %s;" % name)
+        assert pg.query("SELECT COUNT(*) FROM all_synonyms WHERE synonym_name = '%s'" % name.upper())[1][0][0] == 0
+    finally:
+        pg.run_source("DROP SYNONYM IF EXISTS %s;\nDROP TABLE %s_t;" % (name, name))
+

@@ -1534,3 +1534,31 @@ def test_ddl_columns_finds_names_and_types():
     got = [(sql[n[0]:n[1]], sql[t[0]:t[1]] if t else None) for n, t in ddl_columns.columns(sql)]
     assert got == [("rowid", None), ("c", "VARCHAR2(9)")]
     assert ddl_columns.columns("CREATE TABLE c AS SELECT timestamp FROM t") == []
+
+
+def test_user_synonyms_lists_what_create_synonym_made(session):
+    """USER_SYNONYMS was a view of no rows on every engine. A synonym for a
+    table (made as a view), for a package (a catalog entry), across schemas
+    and through a database link -- each is listed; a public one is in
+    ALL_SYNONYMS under PUBLIC; DROP takes the row away."""
+    session.run(
+        "CREATE TABLE us_emp (id NUMBER);\nCREATE USER us_hr IDENTIFIED BY x;\n"
+        "CREATE TABLE us_hr.jobs (id NUMBER);\n"
+        "CREATE OR REPLACE PACKAGE us_pkg IS x NUMBER := 1; END;\n/\n"
+        "CREATE SYNONYM us_e FOR us_emp;\nCREATE SYNONYM us_j FOR us_hr.jobs;\n"
+        "CREATE SYNONYM us_p FOR us_pkg;\nCREATE SYNONYM us_r FOR us_emp@remote_db;\n"
+        "CREATE PUBLIC SYNONYM us_pub FOR us_emp;\n")
+    rows = session.interp.query(
+        "SELECT synonym_name, table_owner, table_name, db_link FROM user_synonyms "
+        "WHERE synonym_name LIKE 'US_%' ORDER BY 1")[1]
+    me = session.interp.query("SELECT USER FROM dual")[1][0][0].upper()
+    assert [tuple(r) for r in rows] == [
+        ("US_E", me, "US_EMP", None), ("US_J", "US_HR", "JOBS", None),
+        ("US_P", me, "US_PKG", None), ("US_R", me, "US_EMP", "REMOTE_DB")]
+    assert [tuple(r) for r in session.interp.query(
+        "SELECT owner, table_name FROM all_synonyms WHERE synonym_name = 'US_PUB'")[1]] == [("PUBLIC", "US_EMP")]
+    session.run("DROP SYNONYM us_e;\nDROP PUBLIC SYNONYM us_pub;\n")
+    assert [r[0] for r in session.interp.query(
+        "SELECT synonym_name FROM all_synonyms WHERE synonym_name LIKE 'US_%' ORDER BY 1")[1]] == [
+        "US_J", "US_P", "US_R"]
+

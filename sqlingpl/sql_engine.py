@@ -6478,6 +6478,10 @@ class SqlEngine:
                 self.connection.execute("SAVEPOINT sqlingpl_probe")
             except Exception:
                 return None
+        if params and self.adapter.name == "postgres":
+            # The driver's own connection: psycopg takes %s, not ?, so every
+            # lookup with a parameter failed -- and failed silently, being a probe.
+            sql = sql.replace("?", "%s")
         try:
             rows = self.connection.execute(sql, params).fetchall()
         except Exception:

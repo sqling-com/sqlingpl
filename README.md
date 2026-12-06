@@ -1420,6 +1420,9 @@ target; DuckDB is the reverse, so the view is made where it was named.
 and `DROP [PUBLIC] SYNONYM [IF EXISTS] name [FORCE]` drops one — with `IF
 EXISTS` a synonym that is not there is not an error (both are Oracle 23ai).
 `CREATE` and `DROP SYNONYM` behave the same inside `EXECUTE IMMEDIATE`.
+Whatever a synonym was made as, `USER_SYNONYMS` lists it (with its target's
+owner, name and any `@dblink`), and `ALL_SYNONYMS` / `DBA_SYNONYMS` add the
+owner — `PUBLIC` for a public one.
 
 **Stripped, so the statement itself can run.** Oracle's storage directives
 say where and how the rows sit on disk, which is the one thing a different

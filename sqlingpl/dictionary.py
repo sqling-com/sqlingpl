@@ -27,7 +27,7 @@ import re
 
 from .catalog import COMMENT_TABLE, TABLE as SOURCE_TABLE
 from .catalog import CONSTRAINT_TABLE
-from .catalog import CONTEXT_TABLE, OBJECT_COLUMN_TABLE
+from .catalog import CONTEXT_TABLE, OBJECT_COLUMN_TABLE, SYNONYM_TABLE
 from .catalog import GRANT_TABLE
 from .catalog import LINK_TABLE
 from .catalog import ROLE_TABLE
@@ -44,7 +44,7 @@ HIDDEN = (SOURCE_TABLE.upper(), COMMENT_TABLE.upper(),
           TRIGGER_TABLE.upper(), STAMP_TABLE.upper(),
           LINK_TABLE.upper(), USER_TABLE.upper(),
           ROLE_TABLE.upper(), GRANT_TABLE.upper(),
-          CONTEXT_TABLE.upper(), OBJECT_COLUMN_TABLE.upper(),
+          CONTEXT_TABLE.upper(), OBJECT_COLUMN_TABLE.upper(), SYNONYM_TABLE.upper(),
           # The schema register, named in sql_engine; spelt out here rather
           # than imported, which would be a cycle.
           "SQLINGPL_SCHEMA", "DUAL",
@@ -300,13 +300,6 @@ _SQLITE = {
     # Neither engine has synonyms. Answering empty rather than absent means
     # a form or a report that lists them shows "none" instead of failing on
     # a missing table.
-    "USER_SYNONYMS": """
-        SELECT CAST(NULL AS VARCHAR) AS synonym_name,
-               CAST(NULL AS VARCHAR) AS table_owner,
-               CAST(NULL AS VARCHAR) AS table_name,
-               CAST(NULL AS VARCHAR) AS db_link
-         WHERE 0
-    """,
     "USER_SOURCE": """
         WITH RECURSIVE split(name, type, rest, line, text, owner) AS (
             SELECT %(unit_name)s, type, source || char(10), 0, '',
@@ -470,13 +463,6 @@ _DUCKDB = {
                   FROM duckdb_constraints()
                  WHERE %(hidden_t)s AND schema_name <> 'sqlingpl_sys'
                    AND constraint_type IN ('PRIMARY KEY','FOREIGN KEY','UNIQUE'))
-    """,
-    "USER_SYNONYMS": """
-        SELECT CAST(NULL AS VARCHAR) AS synonym_name,
-               CAST(NULL AS VARCHAR) AS table_owner,
-               CAST(NULL AS VARCHAR) AS table_name,
-               CAST(NULL AS VARCHAR) AS db_link
-         WHERE 0
     """,
     "USER_SEQUENCES": """
         SELECT CASE WHEN schema_name = 'main' THEN UPPER(sequence_name)
@@ -780,13 +766,6 @@ _POSTGRES = {
           FROM information_schema.table_constraints tc
          WHERE tc.table_schema NOT IN %(sys_schemas)s
     """,
-    "USER_SYNONYMS": """
-        SELECT CAST(NULL AS VARCHAR) AS synonym_name,
-               CAST(NULL AS VARCHAR) AS table_owner,
-               CAST(NULL AS VARCHAR) AS table_name,
-               CAST(NULL AS VARCHAR) AS db_link
-         WHERE false
-    """,
     # Walks sqlingpl_source line by line.  Postgres has
     # regexp_split_to_table for turning a text block into rows.
     # Walks sqlingpl_source line by line.  WITH ORDINALITY on the array
@@ -1038,13 +1017,6 @@ _MARIADB = {
           FROM information_schema.key_column_usage kcu
          WHERE kcu.table_schema = DATABASE()
     """,
-    "USER_SYNONYMS": """
-        SELECT CAST(NULL AS CHAR) AS synonym_name,
-               CAST(NULL AS CHAR) AS table_owner,
-               CAST(NULL AS CHAR) AS table_name,
-               CAST(NULL AS CHAR) AS db_link
-          FROM dual WHERE 1 = 0
-    """,
     # One row per line of each stored unit: MariaDB's seq_1_to_N table (the
     # SEQUENCE engine, built in) numbers them, SUBSTRING_INDEX cuts them out.
     "USER_SOURCE": """
@@ -1089,6 +1061,21 @@ _SHARED = {
     # connect string by it).  There is one database here, with no domain.
     "GLOBAL_NAME": """
         SELECT 'SQLINGPL' AS global_name
+    """,
+    # Synonyms, as CREATE SYNONYM recorded them (sqlingpl_synonym). USER_ is
+    # the session user's own; a public one is in ALL_ / DBA_ under PUBLIC.
+    "USER_SYNONYMS": """
+        SELECT synonym_name, table_owner, table_name, db_link
+          FROM %(synonym)s
+         WHERE owner = %(owner)s
+    """,
+    "ALL_SYNONYMS": """
+        SELECT owner, synonym_name, table_owner, table_name, db_link
+          FROM %(synonym)s
+    """,
+    "DBA_SYNONYMS": """
+        SELECT owner, synonym_name, table_owner, table_name, db_link
+          FROM %(synonym)s
     """,
     "USER_DB_LINKS": """
         SELECT name AS db_link, userid AS username, host AS host,
@@ -1500,6 +1487,7 @@ def definitions(engine_name, system="", schema_map=None):
         "user": USER_TABLE,
         "role": ROLE_TABLE,
         "context": CONTEXT_TABLE,
+        "synonym": SYNONYM_TABLE,
         "grant": GRANT_TABLE,
         # SQLite has char(code) returning the Unicode character for code;
         # Postgres and DuckDB spell it chr(code) and reject char(0) as an
@@ -1600,7 +1588,7 @@ def definitions(engine_name, system="", schema_map=None):
         names = set(built) | {t.upper() for t in (
             SOURCE_TABLE, COMMENT_TABLE, SEQUENCE_TABLE, CONSTRAINT_TABLE,
             TRIGGER_TABLE, LINK_TABLE, USER_TABLE, ROLE_TABLE, GRANT_TABLE,
-            CONTEXT_TABLE, "SQLINGPL_SCHEMA")}
+            CONTEXT_TABLE, SYNONYM_TABLE, "SQLINGPL_SCHEMA")}
         built = {name: qualify_names(select, names, system.rstrip("."))
                  for name, select in built.items()}
     return built

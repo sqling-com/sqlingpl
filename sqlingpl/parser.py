@@ -1489,11 +1489,15 @@ class Parser:
         name = ".".join(self.parse_dotted_name())
         self.expect_kw("FOR")
         target = ".".join(self.parse_dotted_name())
+        db_link = None
+        if self.tok.is_op("@"):
+            self.advance()
+            db_link = ".".join(self.parse_dotted_name())     # USER_SYNONYMS.DB_LINK
         while not self.at_eof() and not self.tok.is_op(";") and self.tok.kind != "TERM":
-            self.advance()                               # @dblink, if any
+            self.advance()
         self.accept_op(";")
         return ast.CreateSynonym(name=name, target=target, or_replace=or_replace,
-                                 if_not_exists=if_not_exists, line=line)
+                                 if_not_exists=if_not_exists, db_link=db_link, line=line)
 
     def parse_comment_on(self):
         """``COMMENT ON TABLE|VIEW|COLUMN <name> IS <text>``.

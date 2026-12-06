@@ -1183,3 +1183,19 @@ UPDATE people p SET p.home.city = 'Tampa';""")
         assert (home.type_name, dict(home)) == ("ADDR_T", {"STREET": "Elm", "CITY": "Tampa"})
     finally:
         s.close()
+
+
+@live
+def test_user_synonyms_lists_synonyms(database):
+    from sqlingpl.interpreter import Interpreter
+    s = Interpreter(database=_url(database), db_engine="mariadb", capture_output=True)
+    try:
+        s.run_source("CREATE TABLE emp (id NUMBER);\nCREATE SYNONYM e FOR emp;\n"
+                     "CREATE PUBLIC SYNONYM pe FOR emp;")
+        assert [tuple(r) for r in s.query("SELECT synonym_name, table_name FROM user_synonyms")[1]] == [("E", "EMP")]
+        assert [r[0] for r in s.query("SELECT owner FROM all_synonyms WHERE synonym_name = 'PE'")[1]] == ["PUBLIC"]
+        s.run_source("DROP SYNONYM e;")
+        assert s.query("SELECT COUNT(*) FROM user_synonyms")[1][0][0] == 0
+    finally:
+        s.close()
+

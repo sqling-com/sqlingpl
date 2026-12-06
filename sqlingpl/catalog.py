@@ -50,6 +50,22 @@ CREATE TABLE IF NOT EXISTS %s (
 )
 """
 
+SYNONYM_TABLE = "sqlingpl_synonym"
+
+# Every synonym CREATE SYNONYM made, as USER_SYNONYMS / ALL_SYNONYMS list
+# them. A synonym is not one thing here -- a view for a table, a catalog
+# entry for a package, nothing at all when the name already answers -- so
+# this is the one place all of them are named. OWNER is PUBLIC for a public one.
+_SYNONYM_DDL = """
+CREATE TABLE IF NOT EXISTS %s (
+    owner         VARCHAR NOT NULL,
+    synonym_name  VARCHAR NOT NULL,
+    table_owner   VARCHAR,
+    table_name    VARCHAR NOT NULL,
+    db_link       VARCHAR
+)
+"""
+
 OBJECT_COLUMN_TABLE = "sqlingpl_object_column"
 
 # Tables with a column of an object type, by the CREATE TABLE that made them.
@@ -322,6 +338,7 @@ class Catalog:
         self._constraints_ready = False
         self._temp_ready = False
         self._object_columns_ready = False
+        self._synonyms_ready = False
         self._triggers_ready = False
         self._links_ready = False
         self._users_ready = False
@@ -459,6 +476,29 @@ class Catalog:
             return [row[0] for row in result.rows]
         except errors.PlsqlError:
             return []
+
+    def ensure_synonyms(self):
+        if self._synonyms_ready:
+            return
+        self._exec(_SYNONYM_DDL % self.table(SYNONYM_TABLE), internal=True)
+        self.engine.invalidate_schema_cache()
+        self._synonyms_ready = True
+
+    def record_synonym(self, owner, name, table_owner, table_name, db_link=None):
+        """One synonym, replacing any of the same owner and name (OR REPLACE)."""
+        self.ensure_synonyms()
+        table = self.table(SYNONYM_TABLE)
+        self._exec("DELETE FROM %s WHERE owner = ? AND synonym_name = ?" % table,
+                   [owner.upper(), name.upper()], internal=True)
+        self._exec("INSERT INTO %s (owner, synonym_name, table_owner, table_name, db_link)"
+                   " VALUES (?, ?, ?, ?, ?)" % table,
+                   [owner.upper(), name.upper(), table_owner and table_owner.upper(),
+                    table_name.upper(), db_link and db_link.upper()], internal=True)
+
+    def forget_synonym(self, owner, name):
+        self.ensure_synonyms()
+        self._exec("DELETE FROM %s WHERE owner = ? AND synonym_name = ?"
+                   % self.table(SYNONYM_TABLE), [owner.upper(), name.upper()], internal=True)
 
     def ensure_object_columns(self):
         if self._object_columns_ready:
