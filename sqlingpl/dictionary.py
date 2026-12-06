@@ -27,7 +27,7 @@ import re
 
 from .catalog import COMMENT_TABLE, TABLE as SOURCE_TABLE
 from .catalog import CONSTRAINT_TABLE
-from .catalog import CONTEXT_TABLE
+from .catalog import CONTEXT_TABLE, OBJECT_COLUMN_TABLE
 from .catalog import GRANT_TABLE
 from .catalog import LINK_TABLE
 from .catalog import ROLE_TABLE
@@ -44,7 +44,7 @@ HIDDEN = (SOURCE_TABLE.upper(), COMMENT_TABLE.upper(),
           TRIGGER_TABLE.upper(), STAMP_TABLE.upper(),
           LINK_TABLE.upper(), USER_TABLE.upper(),
           ROLE_TABLE.upper(), GRANT_TABLE.upper(),
-          CONTEXT_TABLE.upper(),
+          CONTEXT_TABLE.upper(), OBJECT_COLUMN_TABLE.upper(),
           # The schema register, named in sql_engine; spelt out here rather
           # than imported, which would be a cycle.
           "SQLINGPL_SCHEMA", "DUAL",

@@ -284,11 +284,16 @@ class Parser:
             line = self.advance().line                   # DROP
             public = bool(self.accept_kw("PUBLIC"))
             self.advance()                               # SYNONYM
+            if_exists = False
+            if self.tok.is_kw("IF") and self.peek().is_kw("EXISTS"):
+                self.advance()
+                self.advance()
+                if_exists = True                         # Oracle 23ai
             name = ".".join(self.parse_dotted_name())
             while not self.at_eof() and not self.tok.is_op(";") and self.tok.kind != "TERM":
                 self.advance()                           # FORCE
             self.accept_op(";")
-            return ast.DropSynonym(name=name, public=public, line=line)
+            return ast.DropSynonym(name=name, public=public, if_exists=if_exists, line=line)
 
         if token.is_kw("DROP") and self.peek().is_kw("USER"):
             self.advance(); self.advance()
@@ -1473,16 +1478,22 @@ class Parser:
         return ast.CreateTrigger(name=name, source=source, line=line)
 
     def parse_synonym_rest(self, or_replace):
-        """``CREATE SYNONYM name FOR target`` -- a second name for a table."""
+        """``CREATE SYNONYM [IF NOT EXISTS] name FOR target`` -- a second name
+        for a table."""
         line = self.tok.line
+        if_not_exists = False
+        if self.tok.is_kw("IF") and self.peek().is_kw("NOT") and self.peek(2).is_kw("EXISTS"):
+            for _ in range(3):
+                self.advance()
+            if_not_exists = True                         # Oracle 23ai
         name = ".".join(self.parse_dotted_name())
         self.expect_kw("FOR")
         target = ".".join(self.parse_dotted_name())
         while not self.at_eof() and not self.tok.is_op(";") and self.tok.kind != "TERM":
             self.advance()                               # @dblink, if any
         self.accept_op(";")
-        return ast.CreateSynonym(name=name, target=target,
-                                 or_replace=or_replace, line=line)
+        return ast.CreateSynonym(name=name, target=target, or_replace=or_replace,
+                                 if_not_exists=if_not_exists, line=line)
 
     def parse_comment_on(self):
         """``COMMENT ON TABLE|VIEW|COLUMN <name> IS <text>``.

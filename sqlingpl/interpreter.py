@@ -258,6 +258,12 @@ class Interpreter:
         # INSERT / UPDATE rewriting uses this to unpack constructor
         # calls into the flattened columns.
         self.object_columns = {}
+        # Schema-level types by name -> source, None for "asked and not
+        # there". See schema_type_source. Made here, before the engine opens:
+        # opening restores object_columns, which reads the types.
+        self._schema_types = {}
+        self._type_methods = {}            # TYPE name -> object_methods.TypeMethods or None
+        self._loading_schema_type = False
         # Indexes we've already created this session, keyed by
         # (owner_upper, name_upper) -> (table_upper, cols_normalized).
         # Written to in two places:
@@ -326,11 +332,6 @@ class Interpreter:
         # subsequent phases; today the attribute is enough for those code
         # paths to hook into.
         self._trigger_index = None
-        # Schema-level types by name -> source, None for "asked and not
-        # there". See schema_type_source.
-        self._schema_types = {}
-        self._type_methods = {}            # TYPE name -> object_methods.TypeMethods or None
-        self._loading_schema_type = False
         self.implicit_cursor = ImplicitCursor()
         self.current_exception = None
         self.call_depth = 0
@@ -1738,6 +1739,7 @@ class Interpreter:
             self.catalog.backfill_triggers(triggers.parse, session_user())
             self._temp_tables_exist = bool(self.catalog.temp_tables())
             self.sync_session_temp_tables()
+            self.engine.restore_object_columns()
         except PlsqlError:
             return                     # read-only, or another engine's file
         if self.engine.sequences is not None:
@@ -3988,6 +3990,11 @@ class Interpreter:
         """
         own_bare = item.name.rpartition(".")[2].strip('"').upper()
         target_bare = item.target.rpartition(".")[2].strip('"').upper()
+        if item.if_not_exists and self._synonym_exists(item.name, item.public):
+            # IF NOT EXISTS (Oracle 23ai): the synonym there already stays as
+            # it is, whatever it names; SQL*Plus reports success either way.
+            self.report("Synonym created.")
+            return
         if getattr(item, "public", False) and own_bare == target_bare \
                 and (self.engine.object_kind(item.target) is not None
                      or self._is_plsql_unit(target_bare, item.target)):
@@ -4108,6 +4115,24 @@ class Interpreter:
         self.commit_ddl()
         self.report("Synonym created.")
 
+    _SYNONYM_VIEW = re.compile(
+        r'(?is)^\s*CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+\S+\s+AS\s+SELECT\s+\*\s+FROM\s+[\w$#."]+\s*$')
+
+    def _synonym_exists(self, name, public=False):
+        """Is there a synonym of this name: one kept in the catalog (for a
+        package or subprogram), the view one for a table was made as, or a
+        public one that only named its target?"""
+        bare = name.rpartition(".")[2].strip('"').upper()
+        if self.catalog.load(bare, "SYNONYM") is not None:
+            return True
+        if public and bare in self.__dict__.get("_public_synonyms", set()):
+            return True
+        if self.engine.object_kind(name) == "VIEW":
+            rows = self.engine.probe("SELECT text FROM %s WHERE view_name = ?"
+                                     % self.catalog.table("sqlingpl_view"), (bare,)) or []
+            return bool(self._SYNONYM_VIEW.match(rows[0][0] if rows else ""))
+        return False
+
     def drop_synonym(self, item):
         """``DROP [PUBLIC] SYNONYM``: the synonym for a package or procedure
         (kept in the catalog), or the view a synonym for a table was made as;
@@ -4135,6 +4160,11 @@ class Interpreter:
         made = self.__dict__.get("_public_synonyms", set())
         if item.public and bare in made:
             made.discard(bare)                 # one that only named its target
+            self.report("Synonym dropped.")
+            return
+        if item.if_exists:
+            # IF EXISTS (Oracle 23ai): no synonym of that name is not an error;
+            # SQL*Plus reports the drop either way.
             self.report("Synonym dropped.")
             return
         if item.public:
@@ -6344,6 +6374,8 @@ class Interpreter:
         # creating its units.
         if _PLSQL_UNIT_DDL.match(text):
             return self.execute_dynamic_unit(text, node)
+        if _SYNONYM_DDL.match(text):
+            return self.execute_dynamic_synonym(text)
 
         text = text.rstrip(";")
 
@@ -6439,6 +6471,19 @@ class Interpreter:
             program = parse(source + "\n/\n", "<dynamic DDL>")
         except PlsqlSyntaxError:
             raise PlsqlError(-24344, "success with compilation error", line=node.line) from None
+        self.flush_pending_output()
+        saved, self.stream = self.stream, io.StringIO()
+        try:
+            for item in program.items:
+                self.execute_item(item)
+        finally:
+            self.stream = saved
+
+    def execute_dynamic_synonym(self, text):
+        """EXECUTE IMMEDIATE 'CREATE / DROP [PUBLIC] SYNONYM ...' as the same
+        statement in a script, without its feedback line; its errors -- ORA-01434
+        for a synonym that is not there, unless IF EXISTS -- are the caller's."""
+        program = parse(text.rstrip().rstrip(";") + ";", "<dynamic DDL>")
         self.flush_pending_output()
         saved, self.stream = self.stream, io.StringIO()
         try:
@@ -9396,6 +9441,13 @@ def _elapsed(seconds):
 _PLSQL_UNIT_DDL = re.compile(
     r"^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:NON)?EDITIONABLE\s+)?"
     r"(?:PROCEDURE|FUNCTION|PACKAGE|TRIGGER|TYPE)\b", re.IGNORECASE)
+
+
+# Synonym DDL is the interpreter's (catalog synonyms, views for tables): in
+# dynamic SQL it reached the database as written, which knows no SYNONYM.
+_SYNONYM_DDL = re.compile(
+    r"^\s*(?:CREATE\s+(?:OR\s+REPLACE\s+)?(?:PUBLIC\s+)?|DROP\s+(?:PUBLIC\s+)?)SYNONYM\b",
+    re.IGNORECASE)
 
 
 def _is_plsql_block(text):

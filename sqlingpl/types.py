@@ -804,7 +804,18 @@ def to_display(value):
         return format_date_default(datetime.datetime.combine(value, datetime.time()))
     if isinstance(value, bytes):
         return value.hex().upper()
+    if isinstance(value, dict) and hasattr(value, "type_name"):
+        # An object, as SQL*Plus shows one: ADDR_T('Elm', 'Miami').
+        return "%s(%s)" % (value.type_name, ", ".join(_object_part(v) for v in value.values()))
     return str(value)
+
+
+def _object_part(value):
+    if value is None:
+        return "NULL"
+    if isinstance(value, str):
+        return "'%s'" % value.replace("'", "''")
+    return to_display(value)
 
 
 # ===========================================================================

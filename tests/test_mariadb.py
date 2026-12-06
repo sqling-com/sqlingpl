@@ -1166,3 +1166,20 @@ def test_every_dictionary_view_is_built(database):
         assert interp.query('SELECT namespace, "package" FROM all_context')[1] == [("APP_CTX", "APP_PKG")]
     finally:
         interp.close()
+
+
+@live
+def test_object_columns_named_the_oracle_way(database):
+    from sqlingpl.interpreter import Interpreter
+    s = Interpreter(database=_url(database), db_engine="mariadb", capture_output=True)
+    try:
+        s.run_source("""CREATE OR REPLACE TYPE addr_t AS OBJECT (street VARCHAR2(30), city VARCHAR2(20));
+/
+CREATE TABLE people (id NUMBER, home addr_t);
+INSERT INTO people VALUES (1, addr_t('Elm', 'Miami'));
+UPDATE people p SET p.home.city = 'Tampa';""")
+        assert [tuple(r) for r in s.query("SELECT p.home.city FROM people p")[1]] == [("Tampa",)]
+        home = s.query("SELECT p.home FROM people p")[1][0][0]
+        assert (home.type_name, dict(home)) == ("ADDR_T", {"STREET": "Elm", "CITY": "Tampa"})
+    finally:
+        s.close()

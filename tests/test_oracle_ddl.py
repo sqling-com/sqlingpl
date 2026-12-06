@@ -1380,6 +1380,50 @@ def test_public_synonyms_and_dropping_synonyms(session):
         session.run("DROP PUBLIC SYNONYM never_made;\n")
 
 
+def test_drop_synonym_if_exists(session):
+    """Oracle 23ai's DROP [PUBLIC] SYNONYM IF EXISTS: IF was read as the name,
+    so even a synonym that was there gave ORA-01434. In a script and in
+    EXECUTE IMMEDIATE (which sent synonym DDL to the database, knowing none)."""
+    out = session.run(
+        "CREATE TABLE syn_t (n NUMBER);\nINSERT INTO syn_t VALUES (7);\n"
+        "CREATE SYNONYM syn_a FOR syn_t;\nCREATE PUBLIC SYNONYM syn_p FOR syn_t;\n"
+        "DROP SYNONYM IF EXISTS syn_a;\nDROP SYNONYM IF EXISTS syn_a;\n"
+        "DROP PUBLIC SYNONYM IF EXISTS syn_p;\nDROP PUBLIC SYNONYM IF EXISTS syn_p;\n"
+        "DROP SYNONYM IF EXISTS never_made FORCE;\n")
+    assert out.count("Synonym dropped.") == 5
+    with pytest.raises(PlsqlError):
+        session.run("SELECT n FROM syn_a;\n")          # really gone
+    session.run("BEGIN\n"
+                "  EXECUTE IMMEDIATE 'CREATE SYNONYM syn_d FOR syn_t';\n"
+                "  EXECUTE IMMEDIATE 'DROP SYNONYM IF EXISTS syn_d';\n"
+                "  EXECUTE IMMEDIATE 'DROP SYNONYM IF EXISTS syn_d';\n"
+                "  EXECUTE IMMEDIATE 'DROP PUBLIC SYNONYM IF EXISTS never_made';\n"
+                "END;\n/\n")
+    with pytest.raises(PlsqlError, match="ORA-01434"):
+        session.run("BEGIN EXECUTE IMMEDIATE 'DROP SYNONYM syn_d'; END;\n/\n")
+
+
+def test_create_synonym_if_not_exists(session):
+    """Oracle 23ai's CREATE [PUBLIC] SYNONYM IF NOT EXISTS: IF was read as the
+    name and the statement failed to parse. One already there stays as it is;
+    a table of that name is still ORA-00955, as without IF NOT EXISTS."""
+    session.run("CREATE TABLE syn_one (n NUMBER);\nINSERT INTO syn_one VALUES (7);\n"
+                "CREATE TABLE syn_two (n NUMBER);\nINSERT INTO syn_two VALUES (9);\n")
+    out = session.run(
+        "CREATE SYNONYM IF NOT EXISTS syn_x FOR syn_one;\n"
+        "CREATE SYNONYM IF NOT EXISTS syn_x FOR syn_two;\n"
+        "CREATE PUBLIC SYNONYM IF NOT EXISTS syn_px FOR syn_one;\n"
+        "CREATE PUBLIC SYNONYM IF NOT EXISTS syn_px FOR syn_two;\n"
+        "BEGIN EXECUTE IMMEDIATE 'CREATE SYNONYM IF NOT EXISTS syn_x FOR syn_two'; END;\n/\n")
+    assert out.count("Synonym created.") == 4
+    assert "| 7 |" in session.run("SELECT n FROM syn_x;\n")   # still syn_one
+    assert "| 7 |" in session.run("SELECT n FROM syn_px;\n")
+    with pytest.raises(PlsqlError, match="ORA-00955"):
+        session.run("CREATE SYNONYM IF NOT EXISTS syn_two FOR syn_one;\n")
+    with pytest.raises(PlsqlError, match="ORA-00955"):
+        session.run("CREATE SYNONYM syn_x FOR syn_two;\n")
+
+
 def test_storage_words_in_a_view_or_ctas_query_are_columns(session):
     """REVERSE, CACHE and PARALLEL are storage words after a CREATE TABLE's
     column list -- and ordinary column names in the query of a CREATE VIEW or

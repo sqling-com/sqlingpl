@@ -485,7 +485,8 @@ class Json:
 
     def top(self, expr):
         """The value as the column takes it: Postgres's jsonb as text."""
-        return "(%s)::text" % expr if self.dialect == "postgres" and expr != "NULL" else expr
+        # CAST, not ::text -- read before the binds are, "::text" is a bind :text.
+        return "CAST(%s AS TEXT)" % expr if self.dialect == "postgres" and expr != "NULL" else expr
 
     def collection(self, value, type_name):
         """A collection's constructor (or NULL) -> its JSON expression."""
@@ -689,3 +690,328 @@ def check_columns(sql, source_of):
         kind = words[1].split("(")[0].strip().strip('"')
         if source_of(kind) is not None:
             raise refuse(kind)
+
+
+# ---------------------------------------------------------------------------
+# References to an object column, in Oracle's form, as the flat columns hold it
+# ---------------------------------------------------------------------------
+#
+# A column of an object type is stored one column per attribute (see
+# flatten_columns): people.home addr_t is HOME_STREET and HOME_CITY.  Oracle
+# code names it the other way -- p.home.city, p.home, SET p.home.city = ...,
+# SET home = addr_t(...).  rewrite_references turns those into the flat
+# columns before the statement reaches the database; a whole object read in a
+# select list comes back as tagged JSON, which to_object makes an object again.
+
+OBJECT_TAG = "__type__"
+
+_REF_CLAUSE = re.compile(r"\b(FROM|JOIN|UPDATE|INTO)\b", re.IGNORECASE)
+_LIST_END = re.compile(
+    r"\b(WHERE|GROUP|ORDER|HAVING|CONNECT|START|UNION|MINUS|INTERSECT|EXCEPT|"
+    r"FETCH|OFFSET|LIMIT|FOR|WINDOW|SET|VALUES|SELECT|ON|USING|JOIN|INNER|LEFT|"
+    r"RIGHT|FULL|CROSS|NATURAL|RETURNING|WHEN|MODEL)\b", re.IGNORECASE)
+_NAME = r'(?:"[^"]+"|[A-Za-z_][\w$#]*)'
+_ITEM = re.compile(r"\s*(%s(?:\s*\.\s*%s)?)(?:\s+(?:AS\s+)?(%s))?\s*$" % (_NAME, _NAME, _NAME),
+                   re.IGNORECASE)
+_CHAIN = re.compile(r'(?<![\w$#."])(%s(?:\s*\.\s*%s)+)(?![\w$#"]|\s*\()' % (_NAME, _NAME))
+_NOT_ALIAS = {"WHERE", "GROUP", "ORDER", "HAVING", "CONNECT", "START", "UNION", "MINUS",
+              "INTERSECT", "EXCEPT", "FETCH", "OFFSET", "LIMIT", "FOR", "WINDOW", "SET",
+              "ON", "USING", "JOIN", "INNER", "LEFT", "RIGHT", "FULL", "CROSS", "NATURAL",
+              "RETURNING", "VALUES", "SELECT", "WHEN"}
+
+
+def _bare(name):
+    name = name.strip()
+    return name[1:-1] if name.startswith('"') and name.endswith('"') else name.upper()
+
+
+def _blank(sql):
+    """``sql`` with every string literal's inside blanked, same length --
+    positions found in it are positions in ``sql``."""
+    return re.sub(r"'(?:[^']|'')*'", lambda m: "'" + " " * (len(m.group(0)) - 2) + "'", sql)
+
+
+def _depths(code):
+    depth, out = 0, []
+    for ch in code:
+        if ch == ")":
+            depth -= 1
+        out.append(depth)
+        if ch == "(":
+            depth += 1
+    return out
+
+
+def _table_refs(code):
+    """``[(table, alias or None)]`` named in FROM / JOIN lists, UPDATE and
+    DELETE FROM / INSERT INTO targets, at any depth."""
+    refs = []
+    depth = _depths(code)
+    for m in _REF_CLAUSE.finditer(code):
+        start, level = m.end(), depth[m.start()]
+        end = start
+        while end < len(code):
+            if depth[end] < level:
+                break
+            if depth[end] == level and code[end] == ";":
+                break
+            stop = _LIST_END.match(code, end) if depth[end] == level and (
+                end == 0 or not (code[end - 1].isalnum() or code[end - 1] in "_$#")) else None
+            if stop and end > start:
+                break
+            end += 1
+        segment = code[start:end]
+        items, piece, d = [], [], 0
+        for ch in segment:
+            if ch == "(":
+                d += 1
+            elif ch == ")":
+                d -= 1
+            if ch == "," and d == 0:
+                items.append("".join(piece))
+                piece = []
+            else:
+                piece.append(ch)
+        items.append("".join(piece))
+        for item in items:
+            if "(" in item:
+                continue
+            found = _ITEM.match(item)
+            if not found:
+                continue
+            alias = found.group(2)
+            if alias and _bare(alias) in _NOT_ALIAS:
+                alias = None
+            refs.append((".".join(_bare(p) for p in found.group(1).split(".")),
+                         _bare(alias) if alias else None))
+    return refs
+
+
+def _leaf_map(info):
+    """``{COLUMN: {LEAF: flat column suffix}}`` for each object column: a
+    dotted path past the column, joined with ``_``, is the leaf's name."""
+    out = {}
+    for column, tree in (info.get("shapes") or {}).items():
+        if tree and tree[0] == "object":
+            out[column] = {name.upper(): name.upper()
+                           for name, _type in _leaves(tree, attr_types_of(tree), "")}
+    return out
+
+
+def _object_json(qualifier, column, tree):
+    """A whole object column as tagged JSON over its flat columns.
+
+    Written in Oracle's own SQL/JSON (``'k' VALUE v``), which each engine's
+    JSON rewriting translates as it does a user's query: this runs before
+    those rewrites, and MariaDB's took a native JSON_OBJECT('k', v) for
+    Oracle's shorthand.  The attributes go as [name, value] pairs in a list,
+    not as an object's keys: Postgres reorders keys, and an object shows its
+    attributes in the order the type declares them.
+    """
+    def build(node, prefix):
+        pairs = []
+        for attr, sub in node[2]:
+            name = prefix + attr.upper()
+            if sub is None or sub[0] == "collection":
+                value = (qualifier + "." if qualifier else "") + name
+            else:
+                value = build(sub, name + "_")
+            pairs.append("JSON_ARRAY('%s', %s)" % (attr.upper(), value))
+        return "JSON_OBJECT('%s' VALUE '%s', 'attrs' VALUE JSON_ARRAY(%s))" % (
+            OBJECT_TAG, node[1].upper(), ", ".join(pairs))
+    return build(tree, column + "_")
+
+
+def rewrite_references(sql, object_columns):
+    """Oracle's ways of naming an object column, as the flat columns.
+
+    ``object_columns`` is the interpreter's record (TABLE -> flatten info).
+    Returns ``sql`` unchanged when no table it names has an object column.
+    """
+    code = _blank(sql)
+    tables = {}                     # qualifier (alias or table) -> info
+    unqualified = []
+    for table, alias in _table_refs(code):
+        info = object_columns.get(table) or object_columns.get(table.rpartition(".")[2])
+        if not info or not info.get("attrs"):
+            continue
+        for q in filter(None, {alias, table, table.rpartition(".")[2]} if not alias else {alias}):
+            tables[q] = info
+        unqualified.append(info)
+    if not tables:
+        return sql
+
+    sql = _rewrite_assignments(sql, tables, unqualified)
+    code = _blank(sql)
+    sql = _rewrite_whole_objects(sql, code, tables, unqualified)
+    code = _blank(sql)
+
+    def flat(text):
+        """``p.home.city`` -> ``p.home_city``, ``home.city`` -> ``home_city``;
+        anything else as it was."""
+        parts = [_bare(p) for p in re.split(r"\s*\.\s*", text)]
+        if parts[0] in tables and len(parts) >= 3:
+            leaves = _leaf_map(tables[parts[0]]).get(parts[1])
+            leaf = "_".join(parts[2:])
+            if leaves and leaf in leaves:
+                return "%s.%s_%s" % (text.split(".")[0].strip(), parts[1], leaf)
+        if parts[0] not in tables:
+            for info in unqualified:
+                leaves = _leaf_map(info).get(parts[0])
+                leaf = "_".join(parts[1:])
+                if leaves and leaf in leaves:
+                    return "%s_%s" % (parts[0], leaf)
+        return text
+
+    out, at = [], 0
+    for m in _CHAIN.finditer(code):
+        out.append(sql[at:m.start(1)])
+        out.append(flat(sql[m.start(1):m.end(1)]))
+        at = m.end(1)
+    out.append(sql[at:])
+    return "".join(out)
+
+
+def _rewrite_whole_objects(sql, code, tables, unqualified):
+    """A select-list item that is a whole object column -- ``p.home`` or bare
+    ``home`` -- as tagged JSON over its flat columns, keeping its name."""
+    depth = _depths(code)
+    edits = []
+    for m in re.finditer(r"\bSELECT\b", code, re.IGNORECASE):
+        level, start = depth[m.start()], m.end()
+        distinct = re.match(r"\s+(DISTINCT|ALL|UNIQUE)\b", code[start:], re.IGNORECASE)
+        if distinct:
+            start += distinct.end()
+        end = start
+        while end < len(code) and not (depth[end] == level and re.match(r"\bFROM\b", code[end:end + 5], re.IGNORECASE)
+                                       and not (code[end - 1].isalnum() or code[end - 1] in "_$#")):
+            if depth[end] < level:
+                break
+            end += 1
+        pos, d = start, 0
+        for i in range(start, end + 1):
+            ch = code[i] if i < end else ","
+            if ch == "(":
+                d += 1
+            elif ch == ")":
+                d -= 1
+            if ch == "," and d == 0:
+                item = sql[pos:i]
+                found = re.match(r"(\s*)(%s(?:\s*\.\s*%s)?)(\s+(?:AS\s+)?%s)?(\s*)$" % (_NAME, _NAME, _NAME),
+                                 item, re.IGNORECASE)
+                if found:
+                    parts = [_bare(p) for p in re.split(r"\s*\.\s*", found.group(2))]
+                    info, qualifier, column = None, None, None
+                    if len(parts) == 2 and parts[0] in tables:
+                        info, qualifier, column = tables[parts[0]], found.group(2).split(".")[0].strip(), parts[1]
+                    elif len(parts) == 1:
+                        for candidate in unqualified:
+                            if parts[0] in (candidate.get("shapes") or {}):
+                                info, column = candidate, parts[0]
+                                break
+                    tree = (info.get("shapes") or {}).get(column) if info else None
+                    if tree is not None and tree[0] == "object":
+                        alias = found.group(3) or " AS %s" % column
+                        edits.append((pos, i, found.group(1) + _object_json(qualifier, column, tree)
+                                      + alias + found.group(4)))
+                pos = i + 1
+    for start, end, text in sorted(edits, reverse=True):
+        sql = sql[:start] + text + sql[end:]
+    return sql
+
+
+_SET_LIST = re.compile(r"^\s*UPDATE\b.*?\bSET\b", re.IGNORECASE | re.DOTALL)
+
+
+def _rewrite_assignments(sql, tables, unqualified):
+    """``SET home = addr_t('Oak', 'Tampa')`` / ``SET p.home = NULL`` as one
+    assignment per flat column."""
+    code = _blank(sql)
+    head = _SET_LIST.match(code)
+    if not head:
+        return sql
+    depth = _depths(code)
+    start = head.end()
+    end = start
+    while end < len(code) and not (depth[end] == depth[start] and re.match(r"\b(WHERE|RETURNING)\b", code[end:end + 9], re.IGNORECASE)
+                                   and not (code[end - 1].isalnum() or code[end - 1] in "_$#")):
+        end += 1
+    items, pos, d = [], start, 0
+    for i in range(start, end + 1):
+        ch = code[i] if i < end else ","
+        if ch == "(":
+            d += 1
+        elif ch == ")":
+            d -= 1
+        if ch == "," and d == 0:
+            items.append((pos, i))
+            pos = i + 1
+    edits = []
+    for a, b in items:
+        item = sql[a:b]
+        left, eq, right = item.partition("=")
+        if not eq:
+            continue
+        parts = [_bare(p) for p in re.split(r"\s*\.\s*", left.strip())]
+        info, qualifier = None, ""
+        if len(parts) == 2 and parts[0] in tables:
+            info, qualifier, column = tables[parts[0]], left.strip().split(".")[0].strip() + ".", parts[1]
+        elif len(parts) == 1:
+            column = parts[0]
+            info = next((c for c in unqualified if column in (c.get("shapes") or {})), None)
+        tree = (info.get("shapes") or {}).get(column) if info else None
+        if tree is None or tree[0] != "object":
+            continue
+        pairs = _assign_leaves(right.strip(), tree, column + "_")
+        if pairs is None:
+            continue
+        edits.append((a, b, " " + ", ".join("%s%s = %s" % (qualifier, c, v) for c, v in pairs) + " "))
+    for a, b, text in sorted(edits, reverse=True):
+        sql = sql[:a] + text + sql[b:]
+    return sql
+
+
+def _assign_leaves(value, tree, prefix):
+    """[(flat column, value)] for an object value -- a constructor (nested
+    constructors in turn) or NULL; None for anything else."""
+    if value.upper() == "NULL":
+        out = []
+        for attr, sub in tree[2]:
+            if sub is None or sub[0] == "collection":
+                out.append((prefix + attr.upper(), "NULL"))
+            else:
+                out.extend(_assign_leaves("NULL", sub, prefix + attr.upper() + "_"))
+        return out
+    args = _constructor_args(value)
+    if args is None:
+        return None
+    args += ["NULL"] * (len(tree[2]) - len(args))
+    out = []
+    for (attr, sub), arg in zip(tree[2], args):
+        if sub is None or sub[0] == "collection":
+            out.append((prefix + attr.upper(), arg.strip()))
+        else:
+            nested = _assign_leaves(arg.strip(), sub, prefix + attr.upper() + "_")
+            if nested is None:
+                return None
+            out.extend(nested)
+    return out
+
+
+def to_object(value):
+    """A whole object read back from a query (tagged JSON) as an ObjectValue."""
+    import json as _json
+    from decimal import Decimal
+    from .object_methods import ObjectValue
+
+    def build(node):
+        if isinstance(node, dict) and OBJECT_TAG in node:
+            return ObjectValue(node[OBJECT_TAG], [(str(k).upper(), build(v))
+                                                  for k, v in node.get("attrs") or []])
+        if isinstance(node, (int, float)) and not isinstance(node, bool):
+            return Decimal(str(node))
+        return node
+    try:
+        return build(_json.loads(value, parse_float=Decimal))
+    except (ValueError, TypeError):
+        return value

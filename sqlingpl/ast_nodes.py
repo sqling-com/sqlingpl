@@ -327,19 +327,21 @@ class UnparsedStatement(Node):
 
 @dataclass
 class CreateSynonym(Node):
-    """CREATE [OR REPLACE] [PUBLIC] SYNONYM name FOR target."""
+    """CREATE [OR REPLACE] [PUBLIC] SYNONYM [IF NOT EXISTS] name FOR target."""
     name: str
     target: str
     or_replace: bool = False
     line: Optional[int] = None
     public: bool = False
+    if_not_exists: bool = False
 
 
 @dataclass
 class DropSynonym(Node):
-    """DROP [PUBLIC] SYNONYM name [FORCE]."""
+    """DROP [PUBLIC] SYNONYM [IF EXISTS] name [FORCE]."""
     name: str
     public: bool = False
+    if_exists: bool = False
     line: Optional[int] = None
 
 

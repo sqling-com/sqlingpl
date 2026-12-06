@@ -1416,6 +1416,10 @@ goes differs by engine, and each rule follows from what that engine will not
 do: SQLite forbids a view in one database from reading another but finds an
 unqualified name in any attached database, so the view is made beside its
 target; DuckDB is the reverse, so the view is made where it was named.
+`CREATE [PUBLIC] SYNONYM IF NOT EXISTS` leaves one already there as it is,
+and `DROP [PUBLIC] SYNONYM [IF EXISTS] name [FORCE]` drops one — with `IF
+EXISTS` a synonym that is not there is not an error (both are Oracle 23ai).
+`CREATE` and `DROP SYNONYM` behave the same inside `EXECUTE IMMEDIATE`.
 
 **Stripped, so the statement itself can run.** Oracle's storage directives
 say where and how the rows sit on disk, which is the one thing a different
@@ -1681,12 +1685,19 @@ CREATE OR REPLACE TYPE addr_t AS OBJECT (street VARCHAR2(30), city VARCHAR2(20))
 /
 CREATE TABLE people (id NUMBER, home addr_t);
 INSERT INTO people VALUES (1, addr_t('Elm', 'Miami'));
-SELECT home_city FROM people;                 -- Miami
+SELECT p.home.city FROM people p;                      -- Miami
+UPDATE people p SET p.home.city = 'Tampa';
+UPDATE people SET home = addr_t('Oak', 'Naples');      -- or = NULL
+SELECT p.home FROM people p;                           -- ADDR_T('Oak', 'Naples')
 ```
 
-Reading such a column back the Oracle way — `p.home.city`, `p.home`, or
-`SELECT home INTO a_variable` — is not supported yet; use the attribute's own
-column, `home_city`.
+The column is named the way Oracle code names it, and the statement reaches
+the database with the attribute columns in its place: `p.home.city` in a
+select list, a `WHERE` or a `SET`; the whole object `p.home` read into a
+variable of the type, a cursor record (`r.home.city`) or a result grid; a
+constructor or `NULL` assigned to it. Objects inside objects go the same way —
+`c.addr.city` is `C_ADDR_CITY`. Which columns a table's objects became is
+kept with the database, so a later session knows them too.
 
 **An object table is expanded rather than refused.** `CREATE TABLE a OF b` is
 how an export script writes one, and no engine underneath parses it at all —
@@ -1934,11 +1945,10 @@ END LOOP;
 
 **The `MODEL` clause** is not translated, and fails as a syntax error.
 
-**An object-type column, read or updated the Oracle way.** A column declared
-as an object type (`home addr_t`) is stored as one column per attribute and
-filled by the constructor, but `p.home.city`, `p.home`, `SELECT home INTO v`
-and `UPDATE ... SET p.home.city = ...` fail; name the attribute's column,
-`home_city`, instead.
+**Rarer object-type features.** An object-type column is read and written as
+Oracle code names it (see `CREATE TYPE` above), but `REF` columns, object
+tables queried with `VALUE(p)`, and comparing two whole objects are not
+supported.
 
 **`TABLE()` over a collection built in the statement** —
 `SELECT * FROM TABLE(nums(10, 30))`, or the same inside `CAST(... AS nums)` —

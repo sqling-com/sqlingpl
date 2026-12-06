@@ -50,6 +50,20 @@ CREATE TABLE IF NOT EXISTS %s (
 )
 """
 
+OBJECT_COLUMN_TABLE = "sqlingpl_object_column"
+
+# Tables with a column of an object type, by the CREATE TABLE that made them.
+# Such a column is stored as one column per attribute; which ones, and of what
+# type, is worked out again from this text when a session opens -- without it
+# a later session knew nothing of the split, and addr_t('Elm', 'Miami') in an
+# INSERT, or p.home.city in a query, met columns it could not account for.
+_OBJECT_COLUMN_DDL = """
+CREATE TABLE IF NOT EXISTS %s (
+    name  VARCHAR PRIMARY KEY,
+    ddl   VARCHAR NOT NULL
+)
+"""
+
 LINK_TABLE = "sqlingpl_db_link"
 
 # Database links, which this interpreter cannot follow and keeps anyway. A
@@ -307,6 +321,7 @@ class Catalog:
         self._comments_ready = False
         self._constraints_ready = False
         self._temp_ready = False
+        self._object_columns_ready = False
         self._triggers_ready = False
         self._links_ready = False
         self._users_ready = False
@@ -442,6 +457,35 @@ class Catalog:
         try:
             result = self._exec(sql, params, fetch=True, internal=True)
             return [row[0] for row in result.rows]
+        except errors.PlsqlError:
+            return []
+
+    def ensure_object_columns(self):
+        if self._object_columns_ready:
+            return
+        self._exec(_OBJECT_COLUMN_DDL % self.table(OBJECT_COLUMN_TABLE), internal=True)
+        self.engine.invalidate_schema_cache()
+        self._object_columns_ready = True
+
+    def record_object_table(self, name, ddl):
+        self.ensure_object_columns()
+        table = self.table(OBJECT_COLUMN_TABLE)
+        self._exec("DELETE FROM %s WHERE name = ?" % table, [name.upper()], internal=True)
+        self._exec("INSERT INTO %s (name, ddl) VALUES (?, ?)" % table, [name.upper(), ddl],
+                   internal=True)
+
+    def forget_object_table(self, name):
+        self.ensure_object_columns()
+        self._exec("DELETE FROM %s WHERE name = ?" % self.table(OBJECT_COLUMN_TABLE),
+                   [name.upper()], internal=True)
+
+    def object_tables(self):
+        """``[(name, ddl)]`` -- every table with an object-type column."""
+        try:
+            self.ensure_object_columns()
+            result = self._exec("SELECT name, ddl FROM %s ORDER BY name"
+                                % self.table(OBJECT_COLUMN_TABLE), fetch=True, internal=True)
+            return [(row[0], row[1]) for row in result.rows]
         except errors.PlsqlError:
             return []
 

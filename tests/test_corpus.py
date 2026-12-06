@@ -45,7 +45,11 @@ def _discover_corpora():
     for entry in sorted(CORPUS_ROOT.iterdir()):
         if not entry.is_dir():
             continue
-        sql_files = sorted(entry.glob("*.sql"))
+        # Not a *.resubmit.sql: the runner writes one beside a script whose
+        # statements waited (sqlingpl's retry list), and read back as part of
+        # the corpus it added its own errors to the count.
+        sql_files = sorted(f for f in entry.glob("*.sql")
+                           if not f.name.endswith(".resubmit.sql"))
         if sql_files:
             out.append((entry.name, sql_files))
     return out

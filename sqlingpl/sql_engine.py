@@ -5373,6 +5373,9 @@ class SqlEngine:
 
         Returns ``(rewritten_sql, params)``.
         """
+        # An object column named the Oracle way (p.home.city) -- first, while the
+        # alias is still there: the DML forms below take UPDATE p SET p.x's alias off.
+        sql = self.rewrite_object_references(sql)
         # Oracle DML spellings no engine here takes -- before anything reads the statement
         # (the interpreter's INSERT and trigger paths parse it before _execute sees it).
         sql = oracle_dml_forms(sql)
@@ -8760,7 +8763,7 @@ class SqlEngine:
             sql = _sub_types(self._ORACLE_DATE_TYPE, "TIMESTAMP", sql)
         return sql
 
-    def _expand_object_table(self, sql):
+    def _expand_object_table(self, sql, quiet=False):
         """``CREATE TABLE t OF some_type`` as the table its attributes are.
 
         Needs the interpreter, which is where a recorded type's source
@@ -8771,7 +8774,7 @@ class SqlEngine:
         if self.plsql is None or not object_types.OBJECT_TABLE.match(sql):
             return sql
         expanded, note = object_types.expand(sql, self.plsql.schema_type_source)
-        if note:
+        if note and not quiet:
             self.plsql.report(note)
         if expanded is not sql:
             # an INSERT of the type's value (VALUES (addr_t(...))) is its attributes
@@ -8785,6 +8788,53 @@ class SqlEngine:
             if "." in table_name:
                 self.plsql.object_columns.setdefault(table_name.rpartition(".")[2], info)
         return expanded
+
+    def rewrite_object_references(self, sql):
+        """``p.home.city``, ``p.home``, ``SET home = addr_t(...)`` -- an object
+        column named as Oracle names it -- as the flat columns that hold it."""
+        if self.plsql is None or not self.plsql.object_columns:
+            return sql
+        return object_types.rewrite_references(sql, self.plsql.object_columns)
+
+    @staticmethod
+    def _object_table_key(name):
+        """``"OWNER"."TBL"`` / ``owner.tbl`` as OWNER.TBL."""
+        return ".".join(part.strip().strip('"').upper() for part in str(name).split("."))
+
+    def _record_object_columns(self, sql):
+        """A CREATE TABLE with columns of a known object type, those columns
+        flattened into the type's attribute columns (``addr addr_t`` ->
+        ``addr_street``, ``addr_city``), so the row holds the attributes --
+        and which column became which, recorded on the interpreter so an
+        INSERT can unpack a constructor and a query can name an attribute."""
+        if self.plsql is None:
+            return sql
+        flattened, mapping = object_types.flatten_columns(sql, self.plsql.schema_type_source)
+        if not mapping:
+            return sql
+        create_match = self._CREATE_TABLE.match(flattened)
+        if create_match is not None:
+            table_name = self._object_table_key(create_match.group(1))
+            before = self.plsql.object_columns.get(table_name) or {}
+            if before.get("object_table"):
+                mapping["object_table"] = before["object_table"]
+            self.plsql.object_columns[table_name] = mapping
+            # Also under the bare name, since statements commonly omit the
+            # schema qualifier.
+            if "." in table_name:
+                self.plsql.object_columns.setdefault(table_name.rpartition(".")[2], mapping)
+        return flattened
+
+    def restore_object_columns(self):
+        """What each recorded table's object columns became, worked out again
+        from its CREATE TABLE -- nothing is executed."""
+        if self.plsql is None:
+            return
+        for _name, ddl in self.plsql.catalog.object_tables():
+            try:
+                self._record_object_columns(self._expand_object_table(ddl, quiet=True))
+            except Exception:
+                continue
 
     def _check_object_columns(self, sql):
         """A column of a schema-level type is refused, not quietly created."""
@@ -9618,6 +9668,8 @@ class SqlEngine:
         # ...``, as Forms code writes it); every engine here requires it.
         if sql[:12].lstrip()[:6].upper() == "DELETE":
             sql = _DELETE_WITHOUT_FROM.sub(r"\1 FROM ", sql, count=1)
+        if not internal:
+            sql = self.rewrite_object_references(sql)
         sql = oracle_dml_forms(sql)
         sql = rewrite_conversion_errors(sql, self.adapter.name)
         sql = rewrite_select_unique(sql)
@@ -9658,39 +9710,27 @@ class SqlEngine:
             # The interpreter's own bookkeeping never names a schema-level
             # type, and keeping these off that path saves a lookup per
             # statement as well as the recursion it used to cause.
-            sql = self._expand_object_table(sql)
-            # Columns of a known object type flatten into the type's
-            # attribute columns (``addr addr_t`` -> ``addr_street``,
-            # ``addr_city``, ``addr_zip``), so the row actually holds
-            # the attributes.  Record the mapping on the interpreter
-            # so INSERT / UPDATE below can unpack constructor calls.
-            # Done BEFORE rewrite_unknown_column_types so an object-
-            # typed column takes this path rather than collapsing to
-            # one CLOB.
-            if self.plsql is not None:
-                flattened, mapping = object_types.flatten_columns(
-                    sql, self.plsql.schema_type_source)
-                if mapping:
-                    sql = flattened
-                    create_match = self._CREATE_TABLE.match(sql)
-                    if create_match is not None:
-                        # A schema-qualified ``"OWNER"."TBL"`` strips to
-                        # ``OWNER"."TBL`` with a naive strip -- split on
-                        # the dot first so both forms land as
-                        # OWNER.TBL for the INSERT lookup below.
-                        table_name = ".".join(
-                            part.strip().strip('"').upper()
-                            for part in create_match.group(1).split("."))
-                        before = self.plsql.object_columns.get(table_name) or {}
-                        if before.get("object_table"):
-                            mapping["object_table"] = before["object_table"]
-                        self.plsql.object_columns[table_name] = mapping
-                        # Also cache under the bare name, since inserts
-                        # commonly omit the schema qualifier.
-                        if "." in table_name:
-                            bare = table_name.rpartition(".")[2]
-                            self.plsql.object_columns.setdefault(
-                                bare, mapping)
+            original = sql
+            sql = self._record_object_columns(self._expand_object_table(sql))
+            # Kept, so a later session knows the table's object columns too.
+            if sql is not original and self.plsql is not None:
+                created = self._CREATE_TABLE.match(sql)
+                if created is not None:
+                    try:
+                        self.plsql.catalog.record_object_table(
+                            self._object_table_key(created.group(1)), original)
+                    except Exception:
+                        pass
+            elif self.plsql is not None and self.plsql.object_columns:
+                dropped = self._DROP_TABLE_HEAD.match(sql)
+                if dropped is not None:
+                    key = self._object_table_key(dropped.group("name"))
+                    for name in {key, key.rpartition(".")[2]}:
+                        self.plsql.object_columns.pop(name, None)
+                    try:
+                        self.plsql.catalog.forget_object_table(key)
+                    except Exception:
+                        pass
             # Flatten object / varray / MDSYS.* column types to CLOB
             # as the fallback for shapes that didn't match a recorded
             # type above -- varrays, nested tables, MDSYS spatials.
@@ -10679,6 +10719,9 @@ class SqlEngine:
         # failed "no such table" while SELECT ... INTO the same view worked (AMENDMENTS.fmb).
         sql = self.route_temp_views(sql)
         sql = self.route_session_temp(sql)
+        # And an object column named the Oracle way (p.home.city), as execute()
+        # has it.
+        sql = self.rewrite_object_references(sql)
         # And Oracle's quoted upper-case names, on an engine that folds to lower
         # case: FOR r IN (SELECT "ENAME" FROM "EMP") found no such table on
         # Postgres while SELECT ... INTO the same query worked.
@@ -11270,6 +11313,10 @@ def _from_db(value):
         return float_decimal(value)
     if isinstance(value, int) and not isinstance(value, bool):
         return Decimal(value)
+    # A whole object column read in a query arrives as tagged JSON
+    # (object_types.rewrite_references) and leaves here an object again.
+    if isinstance(value, str) and value.startswith("{") and '"__type__"' in value:
+        return object_types.to_object(value)
     return value
 
 
