@@ -379,7 +379,7 @@ _DUCKDB = {
     "ALL_TAB_COLUMNS": """
         SELECT %(duck_owner)s AS owner, UPPER(table_name) AS table_name,
                UPPER(column_name) AS column_name,
-               UPPER(data_type) AS data_type, NULL AS data_length,
+               %(duck_oracle_type)s AS data_type, NULL AS data_length,
                numeric_precision AS data_precision,
                numeric_scale AS data_scale,
                CASE is_nullable WHEN 'YES' THEN 'Y' ELSE 'N' END AS nullable,
@@ -390,7 +390,7 @@ _DUCKDB = {
     "USER_TAB_COLUMNS": """
         SELECT UPPER(table_name) AS table_name,
                UPPER(column_name) AS column_name,
-               UPPER(data_type) AS data_type, NULL AS data_length,
+               %(duck_oracle_type)s AS data_type, NULL AS data_length,
                numeric_precision AS data_precision,
                numeric_scale AS data_scale,
                CASE is_nullable WHEN 'YES' THEN 'Y' ELSE 'N' END AS nullable,
@@ -1530,6 +1530,9 @@ def definitions(engine_name, system="", schema_map=None):
         "maria_length": _MARIADB_LENGTH.strip(),
         "maria_constraint_type": _MARIADB_CONSTRAINT_TYPE.strip(),
         "pg_oracle_type": _PG_TO_ORACLE_TYPE.strip(),
+        # A DATE column is made TIMESTAMP on DuckDB (its DATE drops the time
+        # of day), so TIMESTAMP reads back as DATE -- as on Postgres.
+        "duck_oracle_type": "CASE UPPER(data_type) WHEN 'TIMESTAMP' THEN 'DATE' ELSE UPPER(data_type) END",
         "sqlite_oracle_type": _SQLITE_ORACLE_TYPE.strip(),
         "sqlite_tab_length": _SQLITE_LENGTH.strip(),
         "sqlite_tab_precision": _SQLITE_PRECISION.strip(),

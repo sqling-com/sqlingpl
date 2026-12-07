@@ -958,50 +958,102 @@ def _trunc_date(args):
     return truncate_date(date, unit)
 
 
+# Oracle's date format units for TRUNC and ROUND, as groups.  Checked against
+# Oracle 23ai over boundary dates (tests/oracle_diff/date_functions*).
+_YEAR_UNITS = {"SYYYY", "YYYY", "YEAR", "SYEAR", "YYY", "YY", "Y"}
+_ISO_YEAR_UNITS = {"IYYY", "IYY", "IY", "I"}
+_MONTH_UNITS = {"MONTH", "MON", "MM", "RM"}
+_DAY_UNITS = {"DDD", "DD", "J"}
+_WEEKDAY_UNITS = {"DAY", "DY", "D"}
+_HOUR_UNITS = {"HH", "HH12", "HH24"}
+
+
+def _midnight(date):
+    return date.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def _iso_year_start(year):
+    """The Monday of the week holding 4 January: where ISO year ``year`` starts."""
+    jan4 = datetime.datetime(year, 1, 4)
+    return jan4 - datetime.timedelta(days=jan4.weekday())
+
+
 def truncate_date(date, unit):
+    """TRUNC(date, unit), as Oracle does it."""
     unit = unit.upper()
-    if unit in ("DD", "DDD", "J", "DAY_"):
-        return date.replace(hour=0, minute=0, second=0, microsecond=0)
-    if unit in ("MM", "MON", "MONTH", "RM"):
-        return date.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    if unit in ("YYYY", "YEAR", "SYYYY", "YYY", "YY", "Y"):
-        return date.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
+    if unit in ("CC", "SCC"):
+        # A century runs from xx01 to (xx+1)00: 1950 is in the one from 1901.
+        return datetime.datetime((date.year - 1) // 100 * 100 + 1, 1, 1)
+    if unit in _YEAR_UNITS:
+        return datetime.datetime(date.year, 1, 1)
+    if unit in _ISO_YEAR_UNITS:
+        return _iso_year_start(date.isocalendar()[0])
     if unit == "Q":
-        month = (date.month - 1) // 3 * 3 + 1
-        return date.replace(month=month, day=1, hour=0, minute=0,
-                            second=0, microsecond=0)
+        return datetime.datetime(date.year, (date.month - 1) // 3 * 3 + 1, 1)
+    if unit in _MONTH_UNITS:
+        return datetime.datetime(date.year, date.month, 1)
     if unit == "IW":
         # The ISO week starts on Monday.
-        start = date - datetime.timedelta(days=date.weekday())
-        return start.replace(hour=0, minute=0, second=0, microsecond=0)
+        return _midnight(date) - datetime.timedelta(days=date.weekday())
     if unit in ("WW", "W"):
         # Weeks counted from the year's (WW) or the month's (W) first day: back to the
         # last day that falls on the same weekday as that first day.
         first = date.replace(month=1, day=1) if unit == "WW" else date.replace(day=1)
-        start = date - datetime.timedelta(days=(date.weekday() - first.weekday()) % 7)
-        return start.replace(hour=0, minute=0, second=0, microsecond=0)
-    if unit in ("DY", "D", "DAY"):
+        return _midnight(date) - datetime.timedelta(days=(date.weekday() - first.weekday()) % 7)
+    if unit in _WEEKDAY_UNITS:
         # The territory's first day of the week: Sunday for AMERICA.
-        start = date - datetime.timedelta(days=(date.weekday() + 1) % 7)
-        return start.replace(hour=0, minute=0, second=0, microsecond=0)
-    if unit == "HH" or unit == "HH24" or unit == "HH12":
+        return _midnight(date) - datetime.timedelta(days=(date.weekday() + 1) % 7)
+    if unit in _HOUR_UNITS:
         return date.replace(minute=0, second=0, microsecond=0)
     if unit == "MI":
         return date.replace(second=0, microsecond=0)
-    return date.replace(hour=0, minute=0, second=0, microsecond=0)
+    return _midnight(date)            # DD, DDD, J -- and a unit it does not know
+
+
+def round_date(date, unit, plsql=False):
+    """ROUND(date, unit), as Oracle does it.
+
+    ``plsql``: PL/SQL's ROUND (the STANDARD package's) is not SQL's for the
+    week units -- it shifts half a week and truncates, which can carry into
+    the next month or year; SQL's measures from the date's own week, and its
+    IW does not round up into the next calendar year.  Oracle answers the two
+    differently, so both are kept.
+    """
+    unit = unit.upper()
+    start = truncate_date(date, unit)
+    if unit in ("CC", "SCC"):
+        # Up from the 51st year: 1950 is 1901, 1951 is 2001.
+        return start.replace(year=start.year + 100) if date.year - start.year >= 50 else start
+    if unit in _YEAR_UNITS:
+        return start.replace(year=start.year + 1) if date.month >= 7 else start
+    if unit in _ISO_YEAR_UNITS:
+        # From 1 July, the ISO year of the same day a year on: 1950-12-31 is
+        # 1951-12-31, the Monday ISO year 1952 starts on.
+        return truncate_date(add_months(date, 12), unit) if date.month >= 7 else start
+    if unit == "Q":
+        # Up from the 16th of the quarter's second month.
+        return add_months(start, 3) if date >= start.replace(month=start.month + 1, day=16) else start
+    if unit in _MONTH_UNITS:
+        return add_months(start, 1) if date.day >= 16 else start
+    if unit in ("WW", "IW", "W") or unit in _WEEKDAY_UNITS:
+        half = datetime.timedelta(days=3, hours=12)
+        if plsql:
+            return truncate_date(date + half, unit)
+        up = start + datetime.timedelta(days=7)
+        if date - start >= half and not (unit == "IW" and up.year != date.year):
+            return up
+        return start
+    if unit in _HOUR_UNITS:
+        return truncate_date(date + datetime.timedelta(minutes=30), unit)
+    if unit == "MI":
+        return truncate_date(date + datetime.timedelta(seconds=30), unit)
+    return truncate_date(date + datetime.timedelta(hours=12), "DD")
 
 
 def _round_date(args):
     date = _date(args[0])
     unit = (_str(_arg(args, 1)) or "DD").upper()
-    truncated = truncate_date(date, unit)
-    if unit in ("DD", "DDD", "J"):
-        return truncated + datetime.timedelta(days=1) if date.hour >= 12 else truncated
-    if unit in ("MM", "MON", "MONTH", "RM"):
-        return add_months(truncated, 1) if date.day > 15 else truncated
-    if unit in ("YYYY", "YEAR", "SYYYY"):
-        return truncated.replace(year=truncated.year + 1) if date.month > 6 else truncated
-    return truncated
+    return round_date(date, unit, plsql=True)
 
 
 @builtin("NUMTODSINTERVAL", "NUMTOYMINTERVAL")

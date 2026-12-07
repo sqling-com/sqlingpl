@@ -1731,57 +1731,107 @@ class PostgresAdapter(EngineAdapter):
         #   trunc_date(sysdate(), 'MM') so the numeric TRUNC keeps working
         #   for its own signatures.  Provide both trunc_date arities so the
         #   rewritten call resolves.
-        # Format models covered: YEAR / MONTH / QUARTER / DD / J / HH / MI.
-        # Everything else falls back to day-truncation, matching Oracle's
-        # "unknown format -> day" behaviour without raising.
+        # Every Oracle format, by Oracle's rules (builtins.truncate_date and
+        # round_date are the same rules in Python, checked against Oracle by
+        # tests/oracle_diff/date_functions); an unknown one truncates to the day.
         ("trunc",        "d timestamp", "timestamp",
          "SELECT date_trunc('day', d)::timestamp", "IMMUTABLE"),
         ("trunc_date",   "d timestamp", "timestamp",
          "SELECT date_trunc('day', d)::timestamp", "IMMUTABLE"),
         ("trunc_date",   "d timestamp, fmt text", "timestamp",
-         "SELECT CASE upper(fmt) "
-         "WHEN 'YEAR' THEN date_trunc('year', d) "
-         "WHEN 'YYYY' THEN date_trunc('year', d) "
-         "WHEN 'YY'   THEN date_trunc('year', d) "
-         "WHEN 'Y'    THEN date_trunc('year', d) "
-         "WHEN 'MONTH' THEN date_trunc('month', d) "
-         "WHEN 'MM'    THEN date_trunc('month', d) "
-         "WHEN 'MON'   THEN date_trunc('month', d) "
-         "WHEN 'Q'     THEN date_trunc('quarter', d) "
-         "WHEN 'DD'    THEN date_trunc('day', d) "
-         "WHEN 'DDD'   THEN date_trunc('day', d) "
-         "WHEN 'J'     THEN date_trunc('day', d) "
-         "WHEN 'HH'    THEN date_trunc('hour', d) "
-         "WHEN 'HH24'  THEN date_trunc('hour', d) "
-         "WHEN 'HH12'  THEN date_trunc('hour', d) "
-         "WHEN 'MI'    THEN date_trunc('minute', d) "
-         "ELSE date_trunc('day', d) END::timestamp",
-         "IMMUTABLE"),
+         "DECLARE f text := upper(coalesce(fmt, 'DD')); jan4 date; first date; "
+         "BEGIN "
+         "IF f IN ('CC', 'SCC') THEN "
+         "  RETURN make_timestamp((extract(year FROM d)::int - 1) / 100 * 100 + 1, 1, 1, 0, 0, 0); "
+         "ELSIF f IN ('SYYYY', 'YYYY', 'YEAR', 'SYEAR', 'YYY', 'YY', 'Y') THEN "
+         "  RETURN date_trunc('year', d); "
+         "ELSIF f IN ('IYYY', 'IYY', 'IY', 'I') THEN "
+         "  jan4 := make_date(extract(isoyear FROM d)::int, 1, 4); "
+         "  RETURN (jan4 - (extract(isodow FROM jan4)::int - 1))::timestamp; "
+         "ELSIF f = 'Q' THEN RETURN date_trunc('quarter', d); "
+         "ELSIF f IN ('MONTH', 'MON', 'MM', 'RM') THEN RETURN date_trunc('month', d); "
+         "ELSIF f = 'IW' THEN RETURN date_trunc('week', d); "
+         "ELSIF f IN ('WW', 'W') THEN "
+         "  first := CASE f WHEN 'WW' THEN date_trunc('year', d)::date ELSE date_trunc('month', d)::date END; "
+         "  RETURN date_trunc('day', d) - ((extract(isodow FROM d)::int - extract(isodow FROM first)::int + 7) % 7)"
+         "         * interval '1 day'; "
+         "ELSIF f IN ('DAY', 'DY', 'D') THEN "
+         "  RETURN date_trunc('day', d) - extract(dow FROM d)::int * interval '1 day'; "
+         "ELSIF f IN ('HH', 'HH12', 'HH24') THEN RETURN date_trunc('hour', d); "
+         "ELSIF f = 'MI' THEN RETURN date_trunc('minute', d); "
+         "END IF; "
+         "RETURN date_trunc('day', d); "
+         "END",
+         "IMMUTABLE", "plpgsql"),
         # ROUND(date) has no built-in Postgres timestamp meaning either.  A
         # bare ROUND(SYSDATE) rounds to the nearest midnight; the two-arg
         # form goes through the round_date rewrite the same as TRUNC.
+        ("round",        "d timestamp", "timestamp",
+         "SELECT date_trunc('day', d + interval '12 hours')::timestamp",
+         "IMMUTABLE"),
         ("round_date",   "d timestamp", "timestamp",
          "SELECT date_trunc('day', d + interval '12 hours')::timestamp",
          "IMMUTABLE"),
         ("round_date",   "d timestamp, fmt text", "timestamp",
-         "SELECT CASE upper(fmt) "
-         "WHEN 'YEAR' THEN "
-         "  CASE WHEN EXTRACT(MONTH FROM d) < 7 THEN date_trunc('year', d) "
-         "       ELSE date_trunc('year', d) + interval '1 year' END "
-         "WHEN 'YYYY' THEN "
-         "  CASE WHEN EXTRACT(MONTH FROM d) < 7 THEN date_trunc('year', d) "
-         "       ELSE date_trunc('year', d) + interval '1 year' END "
-         "WHEN 'MONTH' THEN "
-         "  CASE WHEN EXTRACT(DAY FROM d) < 16 THEN date_trunc('month', d) "
-         "       ELSE date_trunc('month', d) + interval '1 month' END "
-         "WHEN 'MM' THEN "
-         "  CASE WHEN EXTRACT(DAY FROM d) < 16 THEN date_trunc('month', d) "
-         "       ELSE date_trunc('month', d) + interval '1 month' END "
-         "WHEN 'DD' THEN date_trunc('day', d + interval '12 hours') "
-         "WHEN 'HH' THEN date_trunc('hour', d + interval '30 minutes') "
-         "WHEN 'HH24' THEN date_trunc('hour', d + interval '30 minutes') "
-         "WHEN 'MI' THEN date_trunc('minute', d + interval '30 seconds') "
-         "ELSE date_trunc('day', d + interval '12 hours') END::timestamp",
+         "DECLARE f text := upper(coalesce(fmt, 'DD')); s timestamp := trunc_date(d, fmt); up timestamp; "
+         "BEGIN "
+         "IF f IN ('CC', 'SCC') THEN "
+         "  RETURN CASE WHEN extract(year FROM d) - extract(year FROM s) >= 50 THEN s + interval '100 years' ELSE s END; "
+         "ELSIF f IN ('SYYYY', 'YYYY', 'YEAR', 'SYEAR', 'YYY', 'YY', 'Y') THEN "
+         "  RETURN CASE WHEN extract(month FROM d) >= 7 THEN s + interval '1 year' ELSE s END; "
+         "ELSIF f IN ('IYYY', 'IYY', 'IY', 'I') THEN "
+         "  RETURN CASE WHEN extract(month FROM d) >= 7 THEN trunc_date(d + interval '12 months', f) ELSE s END; "
+         "ELSIF f = 'Q' THEN "
+         "  RETURN CASE WHEN d >= s + interval '1 month 15 days' THEN s + interval '3 months' ELSE s END; "
+         "ELSIF f IN ('MONTH', 'MON', 'MM', 'RM') THEN "
+         "  RETURN CASE WHEN extract(day FROM d) >= 16 THEN s + interval '1 month' ELSE s END; "
+         "ELSIF f IN ('WW', 'IW', 'W', 'DAY', 'DY', 'D') THEN "
+         # the next week from half way through this one -- but IW not into the next year
+         "  up := s + interval '7 days'; "
+         "  RETURN CASE WHEN d - s >= interval '3 days 12 hours' "
+         "               AND NOT (f = 'IW' AND extract(year FROM up) <> extract(year FROM d)) "
+         "              THEN up ELSE s END; "
+         "ELSIF f IN ('HH', 'HH12', 'HH24') THEN RETURN date_trunc('hour', d + interval '30 minutes'); "
+         "ELSIF f = 'MI' THEN RETURN date_trunc('minute', d + interval '30 seconds'); "
+         "END IF; "
+         "RETURN date_trunc('day', d + interval '12 hours'); "
+         "END",
+         "IMMUTABLE", "plpgsql"),
+        # Numbers in words for TO_CHAR's SP / SPTH and YEAR, as Oracle says
+        # them (formats._spell, _ordinal_word, _spell_year); see
+        # rewrite_to_char_masks.
+        ("sqlingpl_spell", "n bigint", "text",
+         "DECLARE ones text[] := ARRAY['ZERO', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN',"
+         " 'EIGHT', 'NINE', 'TEN', 'ELEVEN', 'TWELVE', 'THIRTEEN', 'FOURTEEN', 'FIFTEEN', 'SIXTEEN',"
+         " 'SEVENTEEN', 'EIGHTEEN', 'NINETEEN'];"
+         " tens text[] := ARRAY['', '', 'TWENTY', 'THIRTY', 'FORTY', 'FIFTY', 'SIXTY', 'SEVENTY',"
+         " 'EIGHTY', 'NINETY']; size bigint; word text; "
+         "BEGIN "
+         " IF n IS NULL THEN RETURN NULL; END IF; "
+         " IF n < 20 THEN RETURN ones[n + 1]; END IF; "
+         " IF n < 100 THEN RETURN tens[n / 10 + 1] || CASE WHEN n % 10 > 0 THEN '-' || ones[n % 10 + 1] ELSE '' END; END IF; "
+         " IF n >= 1000000 THEN size := 1000000; word := 'MILLION'; "
+         " ELSIF n >= 1000 THEN size := 1000; word := 'THOUSAND'; "
+         " ELSE size := 100; word := 'HUNDRED'; END IF; "
+         " RETURN sqlingpl_spell(n / size) || ' ' || word"
+         "  || CASE WHEN n % size > 0 THEN ' ' || sqlingpl_spell(n % size) ELSE '' END; "
+         "END",
+         "IMMUTABLE", "plpgsql"),
+        ("sqlingpl_spell_ordinal", "n bigint", "text",
+         "DECLARE w text := sqlingpl_spell(n); last text := substring(w FROM '([A-Z]+)$'); "
+         "BEGIN "
+         " RETURN left(w, length(w) - length(last)) || CASE last "
+         "  WHEN 'ONE' THEN 'FIRST' WHEN 'TWO' THEN 'SECOND' WHEN 'THREE' THEN 'THIRD' "
+         "  WHEN 'FIVE' THEN 'FIFTH' WHEN 'EIGHT' THEN 'EIGHTH' WHEN 'NINE' THEN 'NINTH' "
+         "  WHEN 'TWELVE' THEN 'TWELFTH' "
+         "  ELSE CASE WHEN right(last, 1) = 'Y' THEN left(last, -1) || 'IETH' ELSE last || 'TH' END END; "
+         "END",
+         "IMMUTABLE", "plpgsql"),
+        # YEAR: two halves (NINETEEN FIFTY), unless the last two digits are
+        # under 10 (TWO THOUSAND ONE).
+        ("sqlingpl_spell_year", "y integer", "text",
+         "SELECT CASE WHEN y % 100 >= 10 AND y >= 100"
+         " THEN sqlingpl_spell(y / 100) || ' ' || sqlingpl_spell(y % 100) ELSE sqlingpl_spell(y) END",
          "IMMUTABLE"),
         # MONTHS_BETWEEN: Oracle's formula -- year and month diffs, a whole
         # number when the days of the month are the same or both are the
@@ -1797,19 +1847,20 @@ class PostgresAdapter(EngineAdapter):
          " ELSE ((EXTRACT(DAY FROM d1) - EXTRACT(DAY FROM d2)) * 86400"
          " + EXTRACT(EPOCH FROM d1::time) - EXTRACT(EPOCH FROM d2::time)) / (31.0 * 86400) END",
          "IMMUTABLE"),
-        # LAST_DAY(d): last day of d's month.  Postgres has date_trunc but
-        # no equivalent one-shot; ``month + 1 - 1 day`` is the standard idiom.
+        # LAST_DAY(d): last day of d's month, at d's time of day, as Oracle
+        # keeps it.  ``month + 1 - 1 day`` is the standard idiom.
         ("last_day",       "d timestamp", "timestamp",
-         "SELECT (date_trunc('month', d) + interval '1 month - 1 day')::timestamp",
+         "SELECT (date_trunc('month', d) + interval '1 month - 1 day'"
+         " + (d - date_trunc('day', d)))::timestamp",
          "IMMUTABLE"),
-        # ADD_MONTHS(d, n): shift d by n months.  Oracle's month-end rule
-        # (``last-day + n months = last-day of target month``) is not
-        # applied here; the raw + interval matches the day-of-month
-        # exactly.  Scripts that need the month-end rule will notice a
-        # one- or two-day drift near month boundaries; noted here for
-        # anyone who hits it.
+        # ADD_MONTHS(d, n): shift d by n months.  + interval clamps Jan 31 +
+        # 1 month to Feb 29; Oracle also takes a month's last day to the
+        # last day of the target month (Feb 29 + 1 month is Mar 31).
         ("add_months",     "d timestamp, n integer", "timestamp",
-         "SELECT (d + n * interval '1 month')::timestamp",
+         "SELECT CASE WHEN date_trunc('day', d) = date_trunc('month', d) + interval '1 month - 1 day'"
+         " THEN (date_trunc('month', d + n * interval '1 month') + interval '1 month - 1 day'"
+         " + (d - date_trunc('day', d)))::timestamp"
+         " ELSE (d + n * interval '1 month')::timestamp END",
          "IMMUTABLE"),
         # NEXT_DAY(d, day): the next occurrence of the named day, strictly
         # after d.  ``day`` accepts a day name (MON, MONDAY, ...) or its
@@ -1966,7 +2017,7 @@ class PostgresAdapter(EngineAdapter):
          "  RETURN pg_catalog.to_timestamp(s, m); "
          "END", "STABLE", "plpgsql"),
         ("sqlingpl_to_timestamp", "v text, fmt text", "timestamp",
-         "DECLARE m text := fmt; s text := v; r timestamp; rr boolean := false; "
+         "DECLARE m text := fmt; s text := v; r timestamp; rr boolean := false; rrrr boolean := false; "
          "  yy integer; now_year integer; century integer; "
          "BEGIN "
          "  IF v IS NULL OR fmt IS NULL THEN RETURN NULL; END IF; "
@@ -1975,10 +2026,12 @@ class PostgresAdapter(EngineAdapter):
          "    m := regexp_replace(m, 'FF[0-9]?', 'US', 'gi'); "
          "    s := regexp_replace(s, '([.,][0-9]{6})[0-9]+', '\\1'); "
          "  END IF; "
-         "  IF m ~* 'RRRR' THEN m := regexp_replace(m, 'RRRR', 'YYYY', 'gi'); "
+         "  IF m ~* 'RRRR' THEN m := regexp_replace(m, 'RRRR', 'YYYY', 'gi'); rrrr := true; "
          "  ELSIF m ~* 'RR' THEN m := regexp_replace(m, 'RR', 'YY', 'gi'); rr := true; "
          "  END IF; "
          "  r := pg_catalog.to_timestamp(s, m)::timestamp; "
+         # RRRR given two digits reads them as RR does: '15-01-49' is 2049
+         "  IF rrrr AND extract(year FROM r) < 100 THEN rr := true; END IF; "
          "  IF rr THEN "
          "    yy := extract(year FROM r)::integer % 100; "
          "    now_year := extract(year FROM current_date)::integer; "

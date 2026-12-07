@@ -1,0 +1,20 @@
+# TO_DATE formats (no table needed), and date values from an inline view -- where
+# sqlingpl knows a column is a date only if a table declares it (README: date arithmetic).
+to_date_dd_mon_rr | SELECT TO_CHAR(TO_DATE('15-JAN-49', 'DD-MON-RR'), 'YYYY-MM-DD HH24:MI:SS') FROM dual
+to_date_dd_mon_rr_50 | SELECT TO_CHAR(TO_DATE('15-JAN-50', 'DD-MON-RR'), 'YYYY-MM-DD HH24:MI:SS') FROM dual
+to_date_dd_mon_yy | SELECT TO_CHAR(TO_DATE('15-JAN-49', 'DD-MON-YY'), 'YYYY-MM-DD HH24:MI:SS') FROM dual
+to_date_dd_mon_yyyy | SELECT TO_CHAR(TO_DATE('15-jan-1949', 'DD-MON-YYYY'), 'YYYY-MM-DD HH24:MI:SS') FROM dual
+to_date_mmddyyyy | SELECT TO_CHAR(TO_DATE('02/29/2024', 'MM/DD/YYYY'), 'YYYY-MM-DD HH24:MI:SS') FROM dual
+to_date_yyyymmdd | SELECT TO_CHAR(TO_DATE('20260819', 'YYYYMMDD'), 'YYYY-MM-DD HH24:MI:SS') FROM dual
+to_date_julian | SELECT TO_CHAR(TO_DATE('2461272', 'J'), 'YYYY-MM-DD HH24:MI:SS') FROM dual
+to_date_ddd_yyyy | SELECT TO_CHAR(TO_DATE('060 2024', 'DDD YYYY'), 'YYYY-MM-DD HH24:MI:SS') FROM dual
+to_date_month_dd | SELECT TO_CHAR(TO_DATE('August 19, 2026', 'Month DD, YYYY'), 'YYYY-MM-DD HH24:MI:SS') FROM dual
+to_date_short_parts | SELECT TO_CHAR(TO_DATE('2026-8-9', 'YYYY-MM-DD'), 'YYYY-MM-DD HH24:MI:SS') FROM dual
+to_date_hh24mi | SELECT TO_CHAR(TO_DATE('2026-08-19 14:37', 'YYYY-MM-DD HH24:MI'), 'YYYY-MM-DD HH24:MI:SS') FROM dual
+to_date_hh12_pm | SELECT TO_CHAR(TO_DATE('2026-08-19 02:37 PM', 'YYYY-MM-DD HH:MI AM'), 'YYYY-MM-DD HH24:MI:SS') FROM dual
+to_date_rrrr_2digit | SELECT TO_CHAR(TO_DATE('15-01-49', 'DD-MM-RRRR'), 'YYYY-MM-DD HH24:MI:SS') FROM dual
+inline_view_plus_one | SELECT TO_CHAR(d + 1, 'YYYY-MM-DD HH24:MI:SS') FROM (SELECT TO_DATE('2026-08-19 14:37:52','YYYY-MM-DD HH24:MI:SS') d FROM dual)
+inline_view_trunc | SELECT TO_CHAR(TRUNC(d, 'MM'), 'YYYY-MM-DD HH24:MI:SS') FROM (SELECT TO_DATE('2026-08-19 14:37:52','YYYY-MM-DD HH24:MI:SS') d FROM dual)
+inline_view_minus_date | SELECT TO_CHAR(ROUND(d - DATE '2026-01-01', 6)) FROM (SELECT TO_DATE('2026-08-19 14:37:52','YYYY-MM-DD HH24:MI:SS') d FROM dual)
+fm_toggles_mid_mask | SELECT TO_CHAR(TO_DATE('2000-02-05 12:00:05', 'YYYY-MM-DD HH24:MI:SS'), 'DD Month fmDD Month HH:MI fmHH:MI') FROM dual
+fm_then_ordinal | SELECT TO_CHAR(TO_DATE('2000-02-01', 'YYYY-MM-DD'), 'fmDDth "of" Month, Year') FROM dual

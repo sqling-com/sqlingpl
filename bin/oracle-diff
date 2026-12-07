@@ -106,6 +106,10 @@ class OracleSide:
 
     def reset(self):
         self.con.rollback()
+        # A fresh cursor each case: getimplicitresults() kept a case's
+        # DBMS_SQL.RETURN_RESULT sets, so every case after it reported them too.
+        self.cur.close()
+        self.cur = self.con.cursor()
         self.cur.execute("""BEGIN
           FOR o IN (SELECT object_name, object_type FROM user_objects
                      WHERE object_type IN ('TABLE','VIEW','SEQUENCE','PACKAGE','PROCEDURE','FUNCTION','TYPE','SYNONYM','TRIGGER')

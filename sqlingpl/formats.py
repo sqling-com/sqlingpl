@@ -334,8 +334,15 @@ _DATE_TOKENS = [
     "BC", "AD", "B.C.", "A.D.", "FF1", "FF2", "FF3", "FF4", "FF5", "FF6",
     "YYY", "YY", "RR", "MM", "DD", "HH", "MI", "SS", "FF", "WW", "IW",
     "W", "D", "J", "Q", "Y", "TZH", "TZM", "TZR",
+    # century, ISO year, Roman month, year in words, short and long date
+    "SCC", "CC", "IYY", "IY", "I", "RM", "SYEAR", "YEAR", "DS", "DL",
 ]
 _DATE_TOKENS.sort(key=len, reverse=True)
+
+
+# Where an FM stood in a mask: (False, FM_TOGGLE).  Never output -- each FM
+# turns padding off, or back on, for what follows it.
+FM_TOGGLE = "\x00FM"
 
 
 @functools.lru_cache(maxsize=256)
@@ -347,7 +354,7 @@ def _tokenize_mask(mask):
     upper = mask.upper()
     while i < len(mask):
         if upper.startswith("FM", i) or upper.startswith("FX", i):
-            pieces.append((False, ""))
+            pieces.append((False, FM_TOGGLE if upper.startswith("FM", i) else ""))
             i += 2
             continue
         if mask[i] == '"':
@@ -378,7 +385,18 @@ def _match_case(template, text):
 
 
 _NUMERIC_TOKENS = {"YYYY", "SYYYY", "IYYY", "RRRR", "YYY", "YY", "RR", "Y", "MM", "DD", "DDD",
-                   "D", "HH", "HH12", "HH24", "MI", "SS", "SSSSS", "Q", "W", "WW", "IW", "J"}
+                   "D", "HH", "HH12", "HH24", "MI", "SS", "SSSSS", "Q", "W", "WW", "IW", "J",
+                   "CC", "SCC", "IYY", "IY", "I"}
+_ROMAN_MONTHS = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"]
+
+
+def _spell_year(year):
+    """The year in words, as Oracle's YEAR element says it: two halves
+    (NINETEEN FIFTY, TWENTY TEN), unless the last two digits are under 10,
+    when it is the whole number (TWO THOUSAND ONE, ONE THOUSAND NINE HUNDRED)."""
+    if year % 100 >= 10 and year >= 100:
+        return _spell(year // 100) + " " + _spell(year % 100)
+    return _spell(year)
 _ONES = ["ZERO", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE", "TEN",
          "ELEVEN", "TWELVE", "THIRTEEN", "FOURTEEN", "FIFTEEN", "SIXTEEN", "SEVENTEEN",
          "EIGHTEEN", "NINETEEN"]
@@ -433,7 +451,7 @@ def format_date(value, mask=None):
     if isinstance(value, datetime.date) and not isinstance(value, datetime.datetime):
         value = datetime.datetime.combine(value, datetime.time())
     mask = mask or session_date_format()
-    suppress_pad = mask.upper().startswith("FM")
+    suppress_pad = False
     out = []
     pieces = _tokenize_mask(mask)
     i = 0
@@ -441,7 +459,11 @@ def format_date(value, mask=None):
         is_token, text = pieces[i]
         i += 1
         if not is_token:
-            out.append(text)
+            if text == FM_TOGGLE:
+                # Oracle's FM is a toggle: a second FM turns padding back on
+                suppress_pad = not suppress_pad
+            else:
+                out.append(text)
             continue
         rendered = _format_date_token(value, text, suppress_pad)
         if text.upper() in _NUMERIC_TOKENS:
@@ -470,8 +492,35 @@ def _format_date_token(value, token, fm):
     def pad(number, width):
         return str(number) if fm else str(number).zfill(width)
 
-    if upper in ("YYYY", "SYYYY", "IYYY", "RRRR"):
+    if upper in ("YYYY", "RRRR"):
         return pad(value.year, 4)
+    if upper == "SYYYY":
+        # Signed: a space before an AD year, as a minus sign would be before BC.
+        return (" " if not fm else "") + pad(value.year, 4)
+    if upper in ("CC", "SCC"):
+        # The century: 1900 is the 19th, 1950 and 2000 the 20th.
+        century = pad((value.year - 1) // 100 + 1, 2)
+        return (" " if upper == "SCC" and not fm else "") + century
+    if upper in ("IYYY", "IYY", "IY", "I"):
+        iso = value.isocalendar()[0]
+        width = len(upper) if upper != "I" else 1
+        return pad(iso % 10 ** width, width) if width < 4 else pad(iso, 4)
+    if upper == "RM":
+        roman = _ROMAN_MONTHS[value.month - 1]
+        return _match_case(token[:2], roman if fm else roman.ljust(4))
+    if upper in ("YEAR", "SYEAR"):
+        words = _spell_year(value.year)
+        if token[:2].isupper():
+            return words
+        return words.title() if token[0].isupper() else words.lower()
+    if upper == "DS":
+        # The short date for the AMERICA territory: 6/15/1950.
+        return "%d/%d/%04d" % (value.month, value.day, value.year)
+    if upper == "DL":
+        # The long date: Thursday, June 15, 1950.
+        return "%s, %s %02d, %04d" % (DAY_FULL[value.weekday()].capitalize(),
+                                      MONTH_FULL[value.month - 1].capitalize(),
+                                      value.day, value.year)
     if upper == "YYY":
         return pad(value.year % 1000, 3)
     if upper in ("YY", "RR"):
@@ -558,6 +607,8 @@ def parse_masked_date(text, mask):
     pattern = []
     fields = []
     for is_token, piece in _tokenize_mask(mask):
+        if not is_token and piece == FM_TOGGLE:
+            continue
         if not is_token:
             pattern.append(re.escape(piece).replace(r"\ ", r"\s*"))
             continue
@@ -610,6 +661,8 @@ def parse_masked_date(text, mask):
             parts["month"] = 1
             parts["day"] = 1
             parts["_yday"] = int(raw)
+        elif name == "julian":
+            parts["_julian"] = int(raw)
 
     if meridiem == "PM" and parts["hour"] < 12:
         parts["hour"] += 12
@@ -617,6 +670,14 @@ def parse_masked_date(text, mask):
         parts["hour"] = 0
 
     yday = parts.pop("_yday", None)
+    julian = parts.pop("_julian", None)
+    if julian is not None:
+        # The day the number names; any time of day the mask also read stays.
+        try:
+            day = datetime.date.fromordinal(julian - 1721425)
+        except (ValueError, OverflowError):
+            return None
+        parts.update(year=day.year, month=day.month, day=day.day)
     try:
         result = datetime.datetime(**parts)
     except ValueError:
@@ -627,8 +688,14 @@ def parse_masked_date(text, mask):
 
 
 def _date_parse_spec(upper):
-    if upper in ("YYYY", "SYYYY", "IYYY", "RRRR"):
+    if upper in ("YYYY", "SYYYY", "IYYY"):
         return "year4", r"\d{1,4}"
+    if upper == "RRRR":
+        # Four digits as they are; two by the RR rule ('15-01-49' is 2049).
+        return "rr", r"\d{3,4}|\d{1,2}"
+    if upper == "J":
+        # A Julian day number: days since 1 January 4712 BC.
+        return "julian", r"\d{1,7}"
     if upper == "RR":
         # Oracle takes a four-digit year for RR as it is (TO_DATE('1/2002',
         # 'MM/RR') is January 2002) -- but only one standing alone, so

@@ -832,8 +832,9 @@ def _round_date(args):
     when = _d(args[0])
     if when is None:
         return None
+    from .builtins import round_date
     mask = (_s(args[1]).strip().upper() if len(args) > 1 else "DD")
-    rounded = _round_to(when, mask)
+    rounded = round_date(when, mask)
     return None if rounded is None \
         else date_text(rounded)
 
@@ -853,31 +854,6 @@ def _trunc_date(args):
     truncated = truncate_date(when, mask)
     return None if truncated is None \
         else date_text(truncated)
-
-
-def _round_to(when, mask):
-    if mask in ("YYYY", "YEAR", "YY", "SYYYY"):
-        midpoint = when.replace(month=7, day=1, hour=0, minute=0, second=0,
-                                microsecond=0)
-        year = when.year + (1 if when >= midpoint else 0)
-        return datetime.datetime(year, 1, 1)
-    if mask in ("MM", "MONTH", "MON", "RM"):
-        year, month = when.year, when.month
-        if when.day >= 16:
-            month += 1
-            if month == 13:
-                year, month = year + 1, 1
-        return datetime.datetime(year, month, 1)
-    if mask in ("DD", "DDD", "J"):
-        base = when.replace(hour=0, minute=0, second=0, microsecond=0)
-        return base + datetime.timedelta(days=1 if when.hour >= 12 else 0)
-    if mask in ("HH", "HH12", "HH24"):
-        base = when.replace(minute=0, second=0, microsecond=0)
-        return base + datetime.timedelta(hours=1 if when.minute >= 30 else 0)
-    if mask in ("MI",):
-        base = when.replace(second=0, microsecond=0)
-        return base + datetime.timedelta(minutes=1 if when.second >= 30 else 0)
-    return when
 
 
 def _from_plsql(name):
@@ -1583,9 +1559,21 @@ _DUCKDB_MACROS = [
     ("nvl2",         "(a, b, c)", "CASE WHEN a IS NOT NULL THEN b ELSE c END"),
     ("sysdate",      "()",        "current_localtimestamp()"),
     ("systimestamp", "()",        "current_localtimestamp()"),
-    # DuckDB's interval arithmetic already clamps Jan 31 + 1 month to Feb 29,
-    # which is exactly Oracle's ADD_MONTHS rule.
-    ("add_months",   "(d, n)",    "CAST(d AS TIMESTAMP) + to_months(CAST(n AS INTEGER))"),
+    # ADD_MONTHS: DuckDB's interval arithmetic clamps Jan 31 + 1 month to
+    # Feb 29, but Oracle also takes a month's last day to the last day of the
+    # target month (Feb 29 + 1 month is Mar 31), keeping the time of day.
+    ("add_months",   "(d, n)",
+     "CASE WHEN date_trunc('day', CAST(d AS TIMESTAMP)) = date_trunc('month', CAST(d AS TIMESTAMP))"
+     " + INTERVAL 1 MONTH - INTERVAL 1 DAY"
+     " THEN date_trunc('month', CAST(d AS TIMESTAMP) + to_months(CAST(n AS INTEGER)))"
+     " + INTERVAL 1 MONTH - INTERVAL 1 DAY"
+     " + (CAST(d AS TIMESTAMP) - date_trunc('day', CAST(d AS TIMESTAMP)))"
+     " ELSE CAST(d AS TIMESTAMP) + to_months(CAST(n AS INTEGER)) END"),
+    # LAST_DAY keeps the time of day, as Oracle's does; DuckDB's own returns
+    # a day-only DATE.
+    ("last_day",     "(d)",
+     "date_trunc('month', CAST(d AS TIMESTAMP)) + INTERVAL 1 MONTH - INTERVAL 1 DAY"
+     " + (CAST(d AS TIMESTAMP) - date_trunc('day', CAST(d AS TIMESTAMP)))"),
     ("bitand",       "(a, b)",    "CAST(a AS BIGINT) & CAST(b AS BIGINT)"),
     ("nanvl",        "(a, b)",    "CASE WHEN isnan(CAST(a AS DOUBLE)) "
                                   "THEN b ELSE a END"),

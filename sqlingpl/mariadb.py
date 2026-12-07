@@ -229,6 +229,8 @@ _CALLS = {
     "sqlingpl_session_user": {0: ("sqlingpl_session_user", "")},
     "instr": {3: ("instr", ", 1"), 4: ("instr", "")},
     "to_char": {1: ("to_char", ", NULL"), 2: ("to_char", "")},
+    "add_months": {2: ("add_months", "")},
+    "last_day": {1: ("last_day", "")},
     "utl_raw_cast_to_raw": {1: ("utl_raw_cast_to_raw", "")},
     "trunc_date": {1: ("trunc_date", ", 'DD'"), 2: ("trunc_date", "")},
     "round_date": {1: ("round_date", ", 'DD'"), 2: ("round_date", "")},
@@ -316,7 +318,7 @@ def _rewrite_one_call(name, spelled, inner, args, current_schema="DATABASE()"):
 _DATE_CALL = re.compile(
     r"^\s*(?:SYSDATE(?:\s*\(\s*\))?|SYSTIMESTAMP|CURRENT_DATE"
     r"|CURRENT_TIMESTAMP(?:\s*\(\s*\d*\s*\))?"
-    r"|(?:TO_DATE|TO_TIMESTAMP|LAST_DAY|ADD_MONTHS|(?:sqlingpl_sys\.)?next_day)\s*\()",
+    r"|(?:TO_DATE|TO_TIMESTAMP|(?:sqlingpl_sys\.)?(?:LAST_DAY|ADD_MONTHS|next_day))\s*\()",
     re.IGNORECASE)
 
 
@@ -758,6 +760,10 @@ def quote_reserved(sql):
         before = code[:m.start()].rstrip()
         table_name = re.search(r"\b(?:TABLE|INTO|REFERENCES|ON|FROM|JOIN|UPDATE)$",
                                before, re.IGNORECASE) is not None
+        if table_name and after.startswith("(") and re.search(r"\bFROM$", before, re.IGNORECASE):
+            # EXTRACT(HOUR FROM CAST(...)), TRIM(BOTH FROM SUBSTR(...)): a call
+            # after FROM, not a table -- quoting it made "CAST" a stored function
+            table_name = False
         if after.startswith("(") and not table_name:
             continue                         # a call, or KEY (cols)
         if word == "KEY" and re.search(r"\b(?:PRIMARY|FOREIGN|UNIQUE)$", before,
@@ -1178,6 +1184,22 @@ class _Connection:
 # Written in MariaDB's own dialect (installed with sql_mode cleared), not in
 # its Oracle one: the default dialect is the documented one.  Each is
 # (name, parameters, returns, characteristics, body).
+
+# Names the stored date functions spell out (date_text, spell3).
+def _sql_list(words):
+    return ", ".join("'%s'" % w for w in words)
+
+
+_ONES = _sql_list(["ZERO", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE",
+                   "TEN", "ELEVEN", "TWELVE", "THIRTEEN", "FOURTEEN", "FIFTEEN", "SIXTEEN",
+                   "SEVENTEEN", "EIGHTEEN", "NINETEEN"])
+_TENS = _sql_list(["", "", "TWENTY", "THIRTY", "FORTY", "FIFTY", "SIXTY", "SEVENTY", "EIGHTY",
+                   "NINETY"])
+_MONTHS = _sql_list(["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST",
+                     "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"])
+_DAYS = _sql_list(["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"])
+_ROMAN = _sql_list(["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"])
+
 _FUNCTIONS = [
     ("sqlingpl_session_user", "", "VARCHAR(128)", "NOT DETERMINISTIC",
      "RETURN UPPER(COALESCE(@sqlingpl_session_user, 'WEB_USER'))"),
@@ -1376,8 +1398,167 @@ _FUNCTIONS = [
      " END WHILE; "
      " RETURN 0; END"),
 
+    # TO_CHAR of a date, element by element, as formats.format_date does it:
+    # MariaDB's own TO_CHAR knows a handful of Oracle's elements (no D, Q, WW,
+    # IW, J, CC, RM, TH, SP, YEAR, DS, DL ...).  Numbers in words come from
+    # the spell functions; MariaDB stored functions may not call themselves.
+    ("spell3", "n INT", "VARCHAR(100)", "DETERMINISTIC",
+     "BEGIN DECLARE out_ VARCHAR(100) DEFAULT ''; DECLARE r INT DEFAULT n MOD 100; "
+     " IF n >= 100 THEN SET out_ = CONCAT(ELT(n DIV 100 + 1, " + _ONES + "), ' HUNDRED'); END IF; "
+     " IF r > 0 THEN "
+     "  SET out_ = CONCAT(out_, IF(out_ = '', '', ' '), IF(r < 20, ELT(r + 1, " + _ONES + "), "
+     "   CONCAT(ELT(r DIV 10 + 1, " + _TENS + "), IF(r MOD 10 > 0, CONCAT('-', ELT(r MOD 10 + 1, " + _ONES + ")), '')))); "
+     " END IF; "
+     " RETURN out_; END"),
+    ("spell", "n BIGINT", "VARCHAR(200)", "DETERMINISTIC",
+     "BEGIN DECLARE out_ VARCHAR(200) DEFAULT ''; "
+     " IF n IS NULL THEN RETURN NULL; END IF; "
+     " IF n = 0 THEN RETURN 'ZERO'; END IF; "
+     " IF n >= 1000000 THEN SET out_ = CONCAT(sqlingpl_sys.spell3(n DIV 1000000), ' MILLION'); END IF; "
+     " IF (n DIV 1000) MOD 1000 > 0 THEN "
+     "  SET out_ = CONCAT(out_, IF(out_ = '', '', ' '), sqlingpl_sys.spell3((n DIV 1000) MOD 1000), ' THOUSAND'); "
+     " END IF; "
+     " IF n MOD 1000 > 0 THEN SET out_ = CONCAT(out_, IF(out_ = '', '', ' '), sqlingpl_sys.spell3(n MOD 1000)); END IF; "
+     " RETURN out_; END"),
+    ("spell_ordinal", "n BIGINT", "VARCHAR(200)", "DETERMINISTIC",
+     "BEGIN DECLARE w VARCHAR(200) DEFAULT sqlingpl_sys.spell(n); DECLARE last VARCHAR(40); "
+     " SET last = REGEXP_SUBSTR(w, '[A-Z]+$'); "
+     " RETURN CONCAT(LEFT(w, CHAR_LENGTH(w) - CHAR_LENGTH(last)), CASE last "
+     "  WHEN 'ONE' THEN 'FIRST' WHEN 'TWO' THEN 'SECOND' WHEN 'THREE' THEN 'THIRD' "
+     "  WHEN 'FIVE' THEN 'FIFTH' WHEN 'EIGHT' THEN 'EIGHTH' WHEN 'NINE' THEN 'NINTH' "
+     "  WHEN 'TWELVE' THEN 'TWELFTH' "
+     "  ELSE IF(RIGHT(last, 1) = 'Y', CONCAT(LEFT(last, CHAR_LENGTH(last) - 1), 'IETH'), CONCAT(last, 'TH')) END); "
+     "END"),
+    # Every word capitalised, Twenty-One: Oracle's Ddsp and Year.
+    ("initcap_words", "s VARCHAR(400)", "VARCHAR(400)", "DETERMINISTIC",
+     "BEGIN DECLARE out_ VARCHAR(400) DEFAULT ''; DECLARE i INT DEFAULT 1; DECLARE c VARCHAR(1); "
+     " DECLARE up INT DEFAULT 1; "
+     " WHILE i <= CHAR_LENGTH(s) DO "
+     "  SET c = SUBSTRING(s, i, 1); "
+     "  SET out_ = CONCAT(out_, IF(up, UPPER(c), LOWER(c))); "
+     "  SET up = NOT (c REGEXP '[A-Za-z]'); SET i = i + 1; "
+     " END WHILE; "
+     " RETURN out_; END"),
+    ("date_text", "d DATETIME(6), fmt VARCHAR(255)", "LONGTEXT", "DETERMINISTIC",
+     "BEGIN DECLARE u VARCHAR(255) DEFAULT UPPER(fmt); DECLARE out_ LONGTEXT DEFAULT ''; "
+     " DECLARE i INT DEFAULT 1; DECLARE k INT; DECLARE j INT; DECLARE fm INT DEFAULT 0; "
+     " DECLARE t VARCHAR(8); DECLARE o VARCHAR(8); DECLARE r LONGTEXT; "
+     " DECLARE sfx VARCHAR(4); DECLARE nval BIGINT; DECLARE h12 INT; DECLARE iso INT; "
+     " IF d IS NULL THEN RETURN NULL; END IF; "
+     " SET h12 = IF(HOUR(d) MOD 12 = 0, 12, HOUR(d) MOD 12); "
+     # the ISO year is the year of the week's Thursday
+     " SET iso = YEAR(DATE(d) + INTERVAL (3 - WEEKDAY(d)) DAY); "
+     " WHILE i <= CHAR_LENGTH(fmt) DO "
+     "  IF SUBSTRING(u, i, 2) IN ('FM', 'FX') THEN "
+     "   IF SUBSTRING(u, i, 2) = 'FM' THEN SET fm = 1 - fm; END IF; "
+     "   SET i = i + 2; "
+     "  ELSEIF SUBSTRING(fmt, i, 1) = '\"' THEN "
+     "   SET j = LOCATE('\"', fmt, i + 1); IF j = 0 THEN SET j = CHAR_LENGTH(fmt) + 1; END IF; "
+     "   SET out_ = CONCAT(out_, SUBSTRING(fmt, i + 1, j - i - 1)); SET i = j + 1; "
+     "  ELSE "
+     "   SET k = CASE "
+     "    WHEN FIND_IN_SET(SUBSTRING(u, i, 5), 'SSSSS,SYYYY,MONTH,SYEAR') THEN 5 "
+     "    WHEN FIND_IN_SET(SUBSTRING(u, i, 4), 'YYYY,RRRR,IYYY,HH24,HH12,YEAR,A.M.,P.M.,B.C.,A.D.') THEN 4 "
+     "    WHEN FIND_IN_SET(SUBSTRING(u, i, 3), 'DDD,DAY,MON,IYY,YYY,SCC,FF1,FF2,FF3,FF4,FF5,FF6,FF7,FF8,FF9') THEN 3 "
+     "    WHEN FIND_IN_SET(SUBSTRING(u, i, 2), 'DY,AM,PM,BC,AD,YY,RR,MM,DD,HH,MI,SS,FF,WW,IW,CC,IY,RM,DS,DL') THEN 2 "
+     "    WHEN FIND_IN_SET(SUBSTRING(u, i, 1), 'W,D,J,Q,Y,I') THEN 1 "
+     "    ELSE 0 END; "
+     "   IF k = 0 THEN "
+     "    SET out_ = CONCAT(out_, SUBSTRING(fmt, i, 1)); SET i = i + 1; "
+     "   ELSE "
+     "    SET t = SUBSTRING(u, i, k); SET o = SUBSTRING(fmt, i, k); SET i = i + k; "
+     "    SET r = CASE "
+     "     WHEN t IN ('YYYY', 'RRRR') THEN IF(fm, YEAR(d), LPAD(YEAR(d), 4, '0')) "
+     "     WHEN t = 'SYYYY' THEN CONCAT(IF(fm, '', ' '), IF(fm, YEAR(d), LPAD(YEAR(d), 4, '0'))) "
+     "     WHEN t = 'IYYY' THEN IF(fm, iso, LPAD(iso, 4, '0')) "
+     "     WHEN t IN ('IYY', 'IY', 'I') THEN IF(fm, iso MOD POW(10, k), LPAD(iso MOD POW(10, k), k, '0')) "
+     "     WHEN t = 'YYY' THEN IF(fm, YEAR(d) MOD 1000, LPAD(YEAR(d) MOD 1000, 3, '0')) "
+     "     WHEN t IN ('YY', 'RR') THEN IF(fm, YEAR(d) MOD 100, LPAD(YEAR(d) MOD 100, 2, '0')) "
+     "     WHEN t = 'Y' THEN YEAR(d) MOD 10 "
+     "     WHEN t IN ('CC', 'SCC') THEN CONCAT(IF(t = 'SCC' AND NOT fm, ' ', ''), "
+     "      IF(fm, (YEAR(d) - 1) DIV 100 + 1, LPAD((YEAR(d) - 1) DIV 100 + 1, 2, '0'))) "
+     "     WHEN t = 'MM' THEN IF(fm, MONTH(d), LPAD(MONTH(d), 2, '0')) "
+     "     WHEN t = 'DD' THEN IF(fm, DAY(d), LPAD(DAY(d), 2, '0')) "
+     "     WHEN t = 'DDD' THEN IF(fm, DAYOFYEAR(d), LPAD(DAYOFYEAR(d), 3, '0')) "
+     "     WHEN t = 'D' THEN DAYOFWEEK(d) "
+     "     WHEN t = 'HH24' THEN IF(fm, HOUR(d), LPAD(HOUR(d), 2, '0')) "
+     "     WHEN t IN ('HH', 'HH12') THEN IF(fm, h12, LPAD(h12, 2, '0')) "
+     "     WHEN t = 'MI' THEN IF(fm, MINUTE(d), LPAD(MINUTE(d), 2, '0')) "
+     "     WHEN t = 'SS' THEN IF(fm, SECOND(d), LPAD(SECOND(d), 2, '0')) "
+     "     WHEN t = 'SSSSS' THEN IF(fm, TIME_TO_SEC(TIME(d)) DIV 1, LPAD(TIME_TO_SEC(TIME(d)) DIV 1, 5, '0')) "
+     "     WHEN t = 'Q' THEN QUARTER(d) "
+     "     WHEN t = 'WW' THEN IF(fm, (DAYOFYEAR(d) - 1) DIV 7 + 1, LPAD((DAYOFYEAR(d) - 1) DIV 7 + 1, 2, '0')) "
+     "     WHEN t = 'IW' THEN IF(fm, WEEK(d, 3), LPAD(WEEK(d, 3), 2, '0')) "
+     "     WHEN t = 'W' THEN (DAY(d) - 1) DIV 7 + 1 "
+     # TO_DAYS counts from year 0, a Julian day from 4712 BC
+     "     WHEN t = 'J' THEN TO_DAYS(d) + 1721060 "
+     "     ELSE NULL END; "
+     "    IF r IS NULL THEN "
+     "     SET r = CASE "
+     "      WHEN t = 'MON' THEN LEFT(ELT(MONTH(d), " + _MONTHS + "), 3) "
+     "      WHEN t = 'MONTH' THEN IF(fm, ELT(MONTH(d), " + _MONTHS + "), RPAD(ELT(MONTH(d), " + _MONTHS + "), 9, ' ')) "
+     "      WHEN t = 'DY' THEN LEFT(ELT(DAYOFWEEK(d), " + _DAYS + "), 3) "
+     "      WHEN t = 'DAY' THEN IF(fm, ELT(DAYOFWEEK(d), " + _DAYS + "), RPAD(ELT(DAYOFWEEK(d), " + _DAYS + "), 9, ' ')) "
+     "      WHEN t IN ('AM', 'PM') THEN IF(HOUR(d) < 12, 'AM', 'PM') "
+     "      WHEN t IN ('A.M.', 'P.M.') THEN IF(HOUR(d) < 12, 'A.M.', 'P.M.') "
+     "      WHEN t IN ('BC', 'AD') THEN 'AD' "
+     "      WHEN t IN ('B.C.', 'A.D.') THEN 'A.D.' "
+     "      WHEN t = 'RM' THEN IF(fm, ELT(MONTH(d), " + _ROMAN + "), RPAD(ELT(MONTH(d), " + _ROMAN + "), 4, ' ')) "
+     "      WHEN t IN ('YEAR', 'SYEAR') THEN IF(YEAR(d) MOD 100 >= 10 AND YEAR(d) >= 100, "
+     "       CONCAT(sqlingpl_sys.spell(YEAR(d) DIV 100), ' ', sqlingpl_sys.spell(YEAR(d) MOD 100)), "
+     "       sqlingpl_sys.spell(YEAR(d))) "
+     "      WHEN t = 'DS' THEN CONCAT(MONTH(d), '/', DAY(d), '/', LPAD(YEAR(d), 4, '0')) "
+     "      WHEN t = 'DL' THEN CONCAT(sqlingpl_sys.initcap_words(ELT(DAYOFWEEK(d), " + _DAYS + ")), ', ', "
+     "       sqlingpl_sys.initcap_words(ELT(MONTH(d), " + _MONTHS + ")), ' ', LPAD(DAY(d), 2, '0'), ', ', "
+     "       LPAD(YEAR(d), 4, '0')) "
+     "      WHEN t LIKE 'FF%' THEN LEFT(LPAD(MICROSECOND(d), 6, '0'), IF(t = 'FF', 6, LEAST(CAST(RIGHT(t, 1) AS SIGNED), 6))) "
+     "      ELSE o END; "
+     # a name is cased as its element is: MONTH, Month, month; RM by its two letters
+     "     IF t IN ('YEAR', 'SYEAR') THEN "
+     "      IF CAST(LEFT(o, 2) AS BINARY) = CAST(UPPER(LEFT(o, 2)) AS BINARY) THEN SET r = UPPER(r); "
+     "      ELSEIF CAST(LEFT(o, 1) AS BINARY) = CAST(UPPER(LEFT(o, 1)) AS BINARY) THEN SET r = sqlingpl_sys.initcap_words(r); "
+     "      ELSE SET r = LOWER(r); END IF; "
+     "     ELSEIF t NOT IN ('DS', 'DL') AND t NOT LIKE 'FF%' THEN "
+     "      SET o = IF(t = 'RM', LEFT(o, 2), o); "
+     "      IF CAST(o AS BINARY) = CAST(UPPER(o) AS BINARY) THEN SET r = UPPER(r); "
+     "      ELSEIF CAST(o AS BINARY) = CAST(LOWER(o) AS BINARY) THEN SET r = LOWER(r); "
+     "      ELSE SET r = CONCAT(UPPER(LEFT(r, 1)), LOWER(SUBSTRING(r, 2))); END IF; "
+     "     END IF; "
+     "    ELSE "
+     # TH, SP, SPTH / THSP after a number: ordinal, spelled, spelled ordinal
+     "     SET sfx = CASE WHEN SUBSTRING(u, i, 4) IN ('SPTH', 'THSP') THEN SUBSTRING(u, i, 4) "
+     "                    WHEN SUBSTRING(u, i, 2) IN ('SP', 'TH') THEN SUBSTRING(u, i, 2) ELSE NULL END; "
+     "     IF sfx IS NOT NULL THEN "
+     "      SET nval = CAST(TRIM(r) AS SIGNED); SET i = i + CHAR_LENGTH(sfx); "
+     "      IF sfx = 'TH' THEN "
+     "       SET r = CONCAT(r, IF(nval MOD 100 BETWEEN 10 AND 13, 'TH', "
+     "        ELT(LEAST(nval MOD 10, 4) + 1, 'TH', 'ST', 'ND', 'RD', 'TH'))); "
+     "       IF NOT (CAST(LEFT(o, 2) AS BINARY) = CAST(UPPER(LEFT(o, 2)) AS BINARY)) THEN SET r = LOWER(r); END IF; "
+     "      ELSE "
+     "       SET r = IF(sfx = 'SP', sqlingpl_sys.spell(nval), sqlingpl_sys.spell_ordinal(nval)); "
+     "       IF CAST(LEFT(o, 2) AS BINARY) = CAST(UPPER(LEFT(o, 2)) AS BINARY) THEN SET r = UPPER(r); "
+     "       ELSEIF CAST(LEFT(o, 1) AS BINARY) = CAST(UPPER(LEFT(o, 1)) AS BINARY) THEN SET r = sqlingpl_sys.initcap_words(r); "
+     "       ELSE SET r = LOWER(r); END IF; "
+     "      END IF; "
+     "     END IF; "
+     "    END IF; "
+     "    SET out_ = CONCAT(out_, r); "
+     "   END IF; "
+     "  END IF; "
+     " END WHILE; "
+     " RETURN out_; END"),
+    # LAST_DAY and ADD_MONTHS keep the time of day, as Oracle's do; ADD_MONTHS
+    # also takes a month's last day to the target month's last day (Feb 29 +
+    # 1 month is Mar 31), which MariaDB's own does not.
+    ("last_day", "d DATETIME(6)", "DATETIME", "DETERMINISTIC",
+     "RETURN TIMESTAMP(LAST_DAY(d), TIME(d))"),
+    ("add_months", "d DATETIME(6), n DECIMAL(20,6)", "DATETIME", "DETERMINISTIC",
+     "RETURN IF(DATE(d) = LAST_DAY(d), "
+     " TIMESTAMP(LAST_DAY(d + INTERVAL TRUNCATE(n, 0) MONTH), TIME(d)), "
+     " d + INTERVAL TRUNCATE(n, 0) MONTH)"),
+
     # TO_CHAR for both kinds.  A date arrives as its ISO text and goes to
-    # MariaDB's own TO_CHAR; with no format it is YYYY-MM-DD, the session
+    # date_text; with no format it is YYYY-MM-DD, the session
     # default here (formats.DEFAULT_DATE_FORMAT).  A number with no format
     # is its shortest text.  A number format covers the common models:
     # 9 and 0 digits, D or . and G or , separators, FM, a leading $; the
@@ -1394,16 +1575,7 @@ _FUNCTIONS = [
      " IF v REGEXP '^[0-9]{4}-[0-9]{2}-[0-9]{2}"
      "( [0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?)?$' THEN "
      "  IF fmt IS NULL THEN RETURN LEFT(v, 10); END IF; "
-     "  SET body = TO_CHAR(CAST(v AS DATETIME(6)), fmt); "
-     # Oracle cases a name as its mask is cased: MON is JAN, Mon is Jan.
-     # MariaDB gives Jan for all three.
-     "  IF fmt COLLATE utf8mb4_bin REGEXP '(?-i)MON|DAY|DY' "
-     "     AND NOT fmt COLLATE utf8mb4_bin REGEXP '(?-i)Mon|Day|Dy|mon|day|dy' THEN "
-     "   RETURN UPPER(body); END IF; "
-     "  IF fmt COLLATE utf8mb4_bin REGEXP '(?-i)mon|day|dy' "
-     "     AND NOT fmt COLLATE utf8mb4_bin REGEXP '(?-i)Mon|Day|Dy|MON|DAY|DY' THEN "
-     "   RETURN LOWER(body); END IF; "
-     "  RETURN body; "
+     "  RETURN sqlingpl_sys.date_text(CAST(v AS DATETIME(6)), fmt); "
      " END IF; "
      " IF NOT v REGEXP '^ *[-+]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)? *$' THEN "
      "  RETURN v; "
@@ -1463,35 +1635,53 @@ _FUNCTIONS = [
      " RETURN t; END"),
 
     # The engine's rewrite_round_date turns TRUNC(d, fmt) / ROUND(d, fmt)
-    # into these where it can tell the argument is a date.
+    # into these where it can tell the argument is a date.  Every Oracle
+    # format, by Oracle's rules (builtins.truncate_date / round_date).
     ("trunc_date", "d DATETIME(6), fmt VARCHAR(16)", "DATETIME", "DETERMINISTIC",
-     "RETURN CASE UPPER(COALESCE(fmt, 'DD')) "
-     " WHEN 'YEAR' THEN MAKEDATE(YEAR(d), 1) WHEN 'YYYY' THEN MAKEDATE(YEAR(d), 1) "
-     " WHEN 'YY' THEN MAKEDATE(YEAR(d), 1) WHEN 'Y' THEN MAKEDATE(YEAR(d), 1) "
-     " WHEN 'Q' THEN MAKEDATE(YEAR(d), 1) + INTERVAL (QUARTER(d) - 1) QUARTER "
-     " WHEN 'MONTH' THEN DATE_FORMAT(d, '%Y-%m-01') "
-     " WHEN 'MON' THEN DATE_FORMAT(d, '%Y-%m-01') "
-     " WHEN 'MM' THEN DATE_FORMAT(d, '%Y-%m-01') "
-     " WHEN 'HH' THEN DATE_FORMAT(d, '%Y-%m-%d %H:00:00') "
-     " WHEN 'HH24' THEN DATE_FORMAT(d, '%Y-%m-%d %H:00:00') "
-     " WHEN 'HH12' THEN DATE_FORMAT(d, '%Y-%m-%d %H:00:00') "
-     " WHEN 'MI' THEN DATE_FORMAT(d, '%Y-%m-%d %H:%i:00') "
-     " WHEN 'IW' THEN DATE(d) - INTERVAL WEEKDAY(d) DAY "
-     " WHEN 'DAY' THEN DATE(d) - INTERVAL (DAYOFWEEK(d) - 1) DAY "
-     " WHEN 'DY' THEN DATE(d) - INTERVAL (DAYOFWEEK(d) - 1) DAY "
-     " WHEN 'D' THEN DATE(d) - INTERVAL (DAYOFWEEK(d) - 1) DAY "
-     " ELSE DATE(d) END"),
+     "BEGIN DECLARE f VARCHAR(16) DEFAULT UPPER(COALESCE(fmt, 'DD')); DECLARE y INT; "
+     " DECLARE jan4 DATE; DECLARE first DATE; "
+     " IF d IS NULL THEN RETURN NULL; END IF; "
+     " IF f IN ('CC', 'SCC') THEN RETURN MAKEDATE(FLOOR((YEAR(d) - 1) / 100) * 100 + 1, 1); END IF; "
+     " IF f IN ('SYYYY', 'YYYY', 'YEAR', 'SYEAR', 'YYY', 'YY', 'Y') THEN RETURN MAKEDATE(YEAR(d), 1); END IF; "
+     " IF f IN ('IYYY', 'IYY', 'IY', 'I') THEN "
+     # the ISO year is the year of the week's Thursday
+     "  SET y = YEAR(DATE(d) + INTERVAL (3 - WEEKDAY(d)) DAY); "
+     "  SET jan4 = MAKEDATE(y, 4); "
+     "  RETURN jan4 - INTERVAL WEEKDAY(jan4) DAY; "
+     " END IF; "
+     " IF f = 'Q' THEN RETURN MAKEDATE(YEAR(d), 1) + INTERVAL (QUARTER(d) - 1) QUARTER; END IF; "
+     " IF f IN ('MONTH', 'MON', 'MM', 'RM') THEN RETURN DATE(d) - INTERVAL (DAY(d) - 1) DAY; END IF; "
+     " IF f = 'IW' THEN RETURN DATE(d) - INTERVAL WEEKDAY(d) DAY; END IF; "
+     " IF f IN ('WW', 'W') THEN "
+     "  SET first = IF(f = 'WW', MAKEDATE(YEAR(d), 1), DATE(d) - INTERVAL (DAY(d) - 1) DAY); "
+     "  RETURN DATE(d) - INTERVAL MOD(WEEKDAY(d) - WEEKDAY(first) + 7, 7) DAY; "
+     " END IF; "
+     " IF f IN ('DAY', 'DY', 'D') THEN RETURN DATE(d) - INTERVAL (DAYOFWEEK(d) - 1) DAY; END IF; "
+     " IF f IN ('HH', 'HH12', 'HH24') THEN RETURN DATE_FORMAT(d, '%Y-%m-%d %H:00:00'); END IF; "
+     " IF f = 'MI' THEN RETURN DATE_FORMAT(d, '%Y-%m-%d %H:%i:00'); END IF; "
+     " RETURN DATE(d); "
+     "END"),
 
     ("round_date", "d DATETIME(6), fmt VARCHAR(16)", "DATETIME", "DETERMINISTIC",
-     "RETURN CASE UPPER(COALESCE(fmt, 'DD')) "
-     " WHEN 'YEAR' THEN MAKEDATE(YEAR(d) + (MONTH(d) >= 7), 1) "
-     " WHEN 'YYYY' THEN MAKEDATE(YEAR(d) + (MONTH(d) >= 7), 1) "
-     " WHEN 'MONTH' THEN DATE_FORMAT(d, '%Y-%m-01') + INTERVAL (DAY(d) >= 16) MONTH "
-     " WHEN 'MM' THEN DATE_FORMAT(d, '%Y-%m-01') + INTERVAL (DAY(d) >= 16) MONTH "
-     " WHEN 'HH' THEN DATE_FORMAT(d + INTERVAL 30 MINUTE, '%Y-%m-%d %H:00:00') "
-     " WHEN 'HH24' THEN DATE_FORMAT(d + INTERVAL 30 MINUTE, '%Y-%m-%d %H:00:00') "
-     " WHEN 'MI' THEN DATE_FORMAT(d + INTERVAL 30 SECOND, '%Y-%m-%d %H:%i:00') "
-     " ELSE DATE(d + INTERVAL 12 HOUR) END"),
+     "BEGIN DECLARE f VARCHAR(16) DEFAULT UPPER(COALESCE(fmt, 'DD')); DECLARE s DATETIME; DECLARE up DATETIME; "
+     " IF d IS NULL THEN RETURN NULL; END IF; "
+     " SET s = sqlingpl_sys.trunc_date(d, f); "
+     " IF f IN ('CC', 'SCC') THEN RETURN IF(YEAR(d) - YEAR(s) >= 50, s + INTERVAL 100 YEAR, s); END IF; "
+     " IF f IN ('SYYYY', 'YYYY', 'YEAR', 'SYEAR', 'YYY', 'YY', 'Y') THEN "
+     "  RETURN IF(MONTH(d) >= 7, s + INTERVAL 1 YEAR, s); END IF; "
+     " IF f IN ('IYYY', 'IYY', 'IY', 'I') THEN "
+     "  RETURN IF(MONTH(d) >= 7, sqlingpl_sys.trunc_date(d + INTERVAL 12 MONTH, f), s); END IF; "
+     " IF f = 'Q' THEN RETURN IF(d >= s + INTERVAL 1 MONTH + INTERVAL 15 DAY, s + INTERVAL 3 MONTH, s); END IF; "
+     " IF f IN ('MONTH', 'MON', 'MM', 'RM') THEN RETURN IF(DAY(d) >= 16, s + INTERVAL 1 MONTH, s); END IF; "
+     " IF f IN ('WW', 'IW', 'W', 'DAY', 'DY', 'D') THEN "
+     # the next week from half way through this one -- but IW not into the next year
+     "  SET up = s + INTERVAL 7 DAY; "
+     "  RETURN IF(d >= s + INTERVAL 84 HOUR AND NOT (f = 'IW' AND YEAR(up) <> YEAR(d)), up, s); "
+     " END IF; "
+     " IF f IN ('HH', 'HH12', 'HH24') THEN RETURN DATE_FORMAT(d + INTERVAL 30 MINUTE, '%Y-%m-%d %H:00:00'); END IF; "
+     " IF f = 'MI' THEN RETURN DATE_FORMAT(d + INTERVAL 30 SECOND, '%Y-%m-%d %H:%i:00'); END IF; "
+     " RETURN DATE(d + INTERVAL 12 HOUR); "
+     "END"),
 ]
 
 

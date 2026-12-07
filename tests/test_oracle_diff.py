@@ -37,6 +37,9 @@ COMMON = dict(DELIBERATE_NUMBERS, **{
     "sql.connect_by_tree": "CONNECT BY over an inline view is not rewritten",
     "sql.sys_connect_path": "CONNECT BY over an inline view is not rewritten",
     "sql.decode_group": "a CONNECT BY row generator grouped by DECODE",
+    "date_functions.arith_date_minus_date": "deliberate: -0.000012, not Oracle's -.000012",
+    "date_functions.inline_view_plus_one": "date arithmetic on an inline view's derived column: not known to be a date",
+    "date_functions.inline_view_minus_date": "date arithmetic on an inline view's derived column: not known to be a date",
 })
 KNOWN = {
     "sqlite": dict(COMMON, **{
@@ -57,6 +60,8 @@ KNOWN = {
         "errors.to_number_select_into": "deliberate: MariaDB's own TO_NUMBER gives NULL for 'abc', not ORA-01722",
         "errors.to_number_sql_unhandled": "deliberate: MariaDB's own TO_NUMBER gives NULL for 'abc', not ORA-01722",
         "conversion.to_number_comma": "deliberate: MariaDB's own TO_NUMBER gives NULL for '1,234', not ORA-01722",
+        "date_functions.round_none": "ROUND(date) with no format: MariaDB's own ROUND leaves a DATETIME as it is",
+        "date_functions.to_date_julian": "TO_DATE(s, 'J'): MariaDB's own TO_DATE does not read J",
     }),
 }
 

@@ -1254,6 +1254,104 @@ def rewrite_to_date_to_timestamp(sql):
                                  (_TO_TIMESTAMP_CALL, _to_timestamp_replacement)])
 
 
+_TO_CHAR_CALL = re.compile(r"(?<![\w.])TO_CHAR\s*\(", re.IGNORECASE)
+# Oracle date elements Postgres's to_char does not have (or spells otherwise).
+_PG_MISSING_DATE_ELEMENTS = re.compile(
+    r"RR|SYYYY|SCC|SSSSS|SP|YEAR|\bDS\b|\bDL\b|^DS|^DL|DS$|DL$", re.IGNORECASE)
+
+
+def rewrite_to_char_masks(sql):
+    """``TO_CHAR(d, 'literal mask')`` for Postgres, whose to_char reads most of
+    Oracle's date elements but not RR / RRRR, SYYYY / SCC, a padded SSSSS,
+    spelled numbers (DDSP, DDSPTH), YEAR, DS or DL.  A mask with one of those
+    becomes the parts Postgres can do joined to the parts it cannot, each
+    worked out from the date: TO_CHAR(d, 'Year DS') is
+    sqlingpl_spell_year(...) || to_char(d, ' ') || to_char(d, 'FMMM/FMDD/YYYY').
+    Any other mask -- and every number mask -- is left to Postgres as it was."""
+    return _rewrite_nested(sql, [(_TO_CHAR_CALL, _to_char_replacement)])
+
+
+def _to_char_replacement(arguments):
+    plain = "TO_CHAR(%s)" % ",".join(arguments)
+    if len(arguments) != 2:
+        return plain
+    found = re.fullmatch(r"\s*'((?:[^']|'')*)'\s*", arguments[1])
+    if found is None:
+        return plain
+    unquoted = re.sub(r'"[^"]*"', "", found.group(1))
+    # FM in a date mask: Oracle's holds until the next FM, Postgres's covers
+    # one element.  A 9 or 0 makes it a number mask (FM999D99), left alone.
+    date_fm = "FM" in unquoted.upper() and not re.search(r"[09]", unquoted)
+    if not date_fm and not _PG_MISSING_DATE_ELEMENTS.search(found.group(1)):
+        return plain
+    from .formats import FM_TOGGLE, _NUMERIC_TOKENS, _tokenize_mask
+    value, mask = arguments[0], found.group(1).replace("''", "'")
+    pieces = list(_tokenize_mask(mask))
+    parts, pending, fm = [], [], False
+
+    def flush():
+        if pending:
+            # qualified, so a second pass over the statement leaves it be
+            parts.append("pg_catalog.to_char(%s, '%s')" % (value, "".join(pending).replace("'", "''")))
+            del pending[:]
+
+    def cased(token, expression):
+        if token[:2].isupper():
+            return expression
+        return ("initcap(%s)" if token[0].isupper() else "lower(%s)") % expression
+
+    i = 0
+    while i < len(pieces):
+        is_token, text = pieces[i]
+        i += 1
+        if not is_token and text == FM_TOGGLE:
+            # Oracle's FM holds until the next one; Postgres's covers the one
+            # element after it, so it is written before each while it holds
+            fm = not fm
+            continue
+        if not is_token:
+            # literal text, as Postgres reads it: double quotes keep it whole
+            pending.append('"%s"' % text.replace('"', '') if text.strip() and not text.isspace()
+                           and any(ch.isalpha() for ch in text) else text)
+            continue
+        upper = text.upper()
+        follow = "".join(t for tok, t in pieces[i:i + 4] if not tok).upper()
+        spelled = next((s for s in ("SPTH", "THSP", "SP", "TH") if follow.startswith(s)
+                        and all(not tok for tok, _ in pieces[i:i + len(s)])), None)
+        if upper in _NUMERIC_TOKENS and spelled == "TH":
+            # Postgres's own ordinal suffix, cased as formats._suffix_case does
+            element = {"RRRR": "YYYY", "RR": "YY"}.get(upper, text)
+            pending.append(("FM" if fm else "") + element + ("TH" if text[:2].isupper() else "th"))
+            i += 2
+        elif upper in _NUMERIC_TOKENS and spelled:
+            flush()
+            number = "pg_catalog.to_char(%s, '%s')::bigint" % (value, {"RRRR": "YYYY", "RR": "YY"}.get(upper, upper))
+            word = "sqlingpl_spell(%s)" if spelled == "SP" else "sqlingpl_spell_ordinal(%s)"
+            parts.append(cased(text, word % number))
+            i += len(spelled)
+        elif upper == "RRRR":
+            pending.append("YYYY")
+        elif upper == "RR":
+            pending.append("YY")
+        elif upper in ("SYYYY", "SCC"):
+            # signed: a space where a BC year has its minus sign
+            pending.append(("" if fm else '" "') + upper[1:])
+        elif upper == "SSSSS":
+            flush()
+            parts.append("lpad(pg_catalog.to_char(%s, 'SSSS'), 5, '0')" % value)
+        elif upper in ("YEAR", "SYEAR"):
+            flush()
+            parts.append(cased(text, "sqlingpl_spell_year(extract(year FROM %s)::int)" % value))
+        elif upper == "DS":
+            pending.append("FMMM/FMDD/YYYY")
+        elif upper == "DL":
+            pending.append("FMDay, FMMonth DD, YYYY")
+        else:
+            pending.append(("FM" if fm else "") + text)
+    flush()
+    return "(" + " || ".join(parts) + ")" if parts else plain
+
+
 def _to_date_replacement(arguments):
     if len(arguments) >= 2:
         # A mask: read the Oracle way (sqlingpl_to_timestamp in adapters --
@@ -5722,6 +5820,7 @@ class SqlEngine:
         rewritten = rewrite_string_concat(rewritten)
         if self.adapter.needs_date_to_timestamp:
             rewritten = rewrite_to_date_to_timestamp(rewritten)
+            rewritten = rewrite_to_char_masks(rewritten)
         if self.adapter.needs_jsonpath_rewrite:
             rewritten = rewrite_oracle_jsonpath(rewritten)
         # Oracle SQL/JSON surface -- JSON_VALUE / JSON_QUERY / JSON_EXISTS /
@@ -5825,7 +5924,9 @@ class SqlEngine:
                      "PRIOR", "LEVEL", "ROWNUM", "SET", "VALUES", "RETURN", "ESCAPE"}
     _DATE_HINT = re.compile(r"\b(?:ADD_MONTHS|LAST_DAY|NEXT_DAY|TO_DATE|TO_TIMESTAMP|TRUNC_DATE|SQLINGPL_TO_TIMESTAMP"
                             r"|DATETIME|SYSDATE|SYSTIMESTAMP|LOCALTIMESTAMP|CURRENT_TIMESTAMP"
-                            r"|CURRENT_DATE)\b", re.IGNORECASE)
+                            r"|CURRENT_DATE)\b"
+                            # a typed literal: TIMESTAMP '2019-06-01 10:00:00' + 1
+                            r"|\b(?:DATE|TIMESTAMP)\s*'", re.IGNORECASE)
     _IDENT_CHARS = re.compile(r'[\w$#".]')
 
     def rewrite_date_arithmetic(self, sql):
@@ -8759,11 +8860,10 @@ class SqlEngine:
                 pattern,
                 _decimal_replacement if replacement is None else replacement,
                 sql)
-        # Bare DATE -> TIMESTAMP for adapters whose native DATE is day-only.
-        # SQLite and DuckDB store the time regardless (SQLite has no DATE at
-        # all; DuckDB's DATE also drops it but tests never exercised a
-        # timestamp DATE column there); Postgres does not.
-        if self.adapter.needs_date_to_timestamp:
+        # Bare DATE -> TIMESTAMP for engines whose native DATE is day-only:
+        # Postgres, and DuckDB, whose DATE column dropped '11:59:59' from
+        # every row put in it.  SQLite has no DATE at all and keeps the text.
+        if self.adapter.needs_date_to_timestamp or self.adapter.name == "duckdb":
             sql = _sub_types(self._ORACLE_DATE_TYPE, "TIMESTAMP", sql)
         return sql
 
@@ -9830,6 +9930,7 @@ class SqlEngine:
         # already keeps time (SQLite / DuckDB registered helpers).
         if self.adapter.needs_date_to_timestamp:
             sql = rewrite_to_date_to_timestamp(sql)
+            sql = rewrite_to_char_masks(sql)
         if self.adapter.needs_jsonpath_rewrite:
             # col->>'$.a.b' shorthand -> Postgres jsonb operators.
             sql = rewrite_oracle_jsonpath(sql)
@@ -9875,6 +9976,8 @@ class SqlEngine:
                 sql, backend=self.adapter.name)
         if self.adapter.needs_explicit_recursive_with:
             sql = _ensure_recursive_with(sql)
+        if self.adapter.name in ("sqlite", "mariadb"):
+            sql = rewrite_cast_dates(sql, self.adapter.name)
         if self.adapter.name in ("sqlite", "duckdb"):
             sql = rewrite_extract(sql, self.adapter.name)
         if self.adapter.name == "mariadb":
@@ -10737,6 +10840,8 @@ class SqlEngine:
         # And Oracle's division: SELECT 7/2 in a FOR loop was 3 on SQLite (3.5 in
         # SELECT ... INTO), and d - 1/24 an hour earlier only outside a cursor.
         # And EXTRACT, which SQLite has not got (execute() rewrites it too).
+        if self.adapter.name in ("sqlite", "mariadb"):
+            sql = rewrite_cast_dates(sql, self.adapter.name)
         if self.adapter.name in ("sqlite", "duckdb"):
             sql = rewrite_extract(sql, self.adapter.name)
         if self.adapter.name == "mariadb":
@@ -11247,6 +11352,47 @@ def rewrite_extract(sql, dialect="sqlite"):
             text = "CAST(strftime('%%f', %s) AS REAL)" % value
         else:
             text = "CAST(strftime('%s', %s) AS INTEGER)" % (_EXTRACT_FIELDS[field], value)
+        out.append(sql[at:m.start()])
+        out.append(text)
+        at = after
+    out.append(sql[at:])
+    return "".join(out)
+
+
+# CAST(x AS DATE / TIMESTAMP) on SQLite, which gives an unknown type name
+# NUMERIC affinity: '1950-06-15 11:59:59' became 1950.  A DATE keeps its time
+# of day and loses a fraction, as Oracle's does; a TIMESTAMP keeps both.
+_CAST_HEAD = re.compile(r"\bCAST\s*\(", re.IGNORECASE)
+_CAST_TO_DATE = re.compile(
+    r"^(?P<value>.+)\s+AS\s+(?P<type>DATE|TIMESTAMP)\s*(?:\(\s*\d+\s*\))?"
+    r"(?:\s+WITH\s+(?:LOCAL\s+)?TIME\s+ZONE)?\s*$", re.IGNORECASE | re.DOTALL)
+
+
+def rewrite_cast_dates(sql, backend="sqlite"):
+    """``CAST(x AS DATE)`` -> ``datetime(x)``, ``CAST(x AS TIMESTAMP[(n)])`` ->
+    ``strftime('%Y-%m-%d %H:%M:%f', x)``, for SQLite; nested casts in turn.
+    MariaDB has no TIMESTAMP to cast to -- its type is DATETIME -- and failed
+    the statement; there CAST(x AS TIMESTAMP) is CAST(x AS DATETIME(6))."""
+    if not _CAST_HEAD.search(sql):
+        return sql
+    code = re.sub(r"'(?:[^']|'')*'", lambda m: "'" + " " * (len(m.group(0)) - 2) + "'", sql)
+    out, at = [], 0
+    for m in _CAST_HEAD.finditer(code):
+        if m.start() < at:
+            continue
+        inner, after = _balanced(sql, m.end() - 1)
+        found = _CAST_TO_DATE.match(inner) if inner is not None else None
+        if found is None:
+            continue
+        value = rewrite_cast_dates(found.group("value").strip(), backend)
+        if backend == "mariadb":
+            if found.group("type").upper() == "DATE":
+                continue
+            text = "CAST(%s AS DATETIME(6))" % value
+        elif found.group("type").upper() == "DATE":
+            text = "datetime(%s)" % value
+        else:
+            text = "strftime('%%Y-%%m-%%d %%H:%%M:%%f', %s)" % value
         out.append(sql[at:m.start()])
         out.append(text)
         at = after
