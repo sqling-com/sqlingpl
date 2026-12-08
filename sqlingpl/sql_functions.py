@@ -429,6 +429,60 @@ def _to_number(args):
     return _tidy(float(result))
 
 
+# BAR_CHART's partial blocks, one to seven eighths of a full one.
+_BAR_EIGHTHS = "\u258f\u258e\u258d\u258c\u258b\u258a\u2589"
+_BAR_FULL = "\u2588"
+
+
+def _bar_chart(args):
+    """BAR_CHART(value [, maximum [, minimum [, width [, symbol]]]]) -- Oracle 26ai
+    (23.26.4).  A bar of ``width`` characters for where value falls between
+    minimum and maximum (100 and 0; 1 and 0 for a BOOLEAN): whole blocks, then
+    the rest to the nearest eighth -- none under one eighth -- or, with a
+    symbol, that many symbols rounded half up.  Padded to the width's whole
+    part; a fractional width scales the bar and can run one character past it.
+    Checked against Oracle over boundary values (tests/oracle_diff/bar_chart)."""
+    def given(index, default):
+        return args[index] if len(args) > index else default
+
+    value = args[0]
+    boolean = isinstance(value, bool)
+    width = given(3, 1 if boolean else 10)
+    if width is None:
+        raise OracleSqlError(-60712, "WIDTH value in BAR_CHART cannot be NULL.")
+    width = Decimal(str(width))
+    if not 1 <= width <= 1000:
+        raise OracleSqlError(-60714, "WIDTH value in BAR_CHART function not between 1 and 1000.")
+    symbol = None
+    if len(args) > 4:
+        symbol = args[4]
+        if symbol is None or symbol == "":
+            raise OracleSqlError(-60711, "SYMBOL parameter in BAR_CHART function cannot be NULL")
+        symbol = str(symbol)
+        if not symbol.strip():
+            raise OracleSqlError(-60713, "SYMBOL parameter in BAR_CHART function cannot be an empty string")
+        if len(symbol) != 1:
+            raise OracleSqlError(-60708, "SYMBOL parameter in BAR_CHART not a single character")
+    maximum, minimum = given(1, 1 if boolean else 100), given(2, 0)
+    if value is None or maximum is None or minimum is None:
+        return None
+    value, maximum, minimum = (Decimal(int(v)) if isinstance(v, bool) else Decimal(str(v).strip())
+                               for v in (value, maximum, minimum))
+    if maximum <= minimum:
+        return None
+    units = min(max((value - minimum) / (maximum - minimum), Decimal(0)), Decimal(1)) * width
+    if symbol is not None:
+        bar = symbol * int((units + Decimal("0.5")).to_integral_value(rounding="ROUND_FLOOR"))
+    else:
+        full = int(units.to_integral_value(rounding="ROUND_FLOOR"))
+        eighths = (units - full) * 8
+        part = int((eighths + Decimal("0.5")).to_integral_value(rounding="ROUND_FLOOR")) if eighths >= 1 else 0
+        if part == 8:
+            full, part = full + 1, 0
+        bar = _BAR_FULL * full + (_BAR_EIGHTHS[part - 1] if part else "")
+    return bar.ljust(int(width))
+
+
 def _valid_number(args):
     """VALIDATE_CONVERSION(x AS NUMBER [, fmt]): 1 when TO_NUMBER would take it (NULL too)."""
     text = _s(args[0])
@@ -1488,6 +1542,7 @@ _FUNCTIONS = [
     ("ADD_MONTHS", (2,), _add_months),
     ("NEW_TIME", (3,), _new_time),
     ("MONTHS_BETWEEN", (2,), _months_between),
+    ("BAR_CHART", (1, 2, 3, 4, 5), _bar_chart),
     ("LAST_DAY", (1,), _last_day),
     ("TRUNC", (1, 2), _trunc),
     ("ROUND", (1, 2), _round),
@@ -1605,6 +1660,7 @@ _DUCKDB_UDFS = [
     ("initcap",        "VARCHAR",   _initcap,        False),
     ("soundex",        "VARCHAR",   _soundex,        False),
     ("months_between", "DOUBLE",    _months_between, False),
+    ("bar_chart",      "VARCHAR",   _bar_chart,      True),
     ("regexp_substr",  "VARCHAR",   _regexp_substr,  False),
     ("regexp_like",    "BOOLEAN",   None,            False),   # wrapped below
     ("sys_guid",       "VARCHAR",   _sys_guid,       False),
@@ -1800,8 +1856,14 @@ def _create_duckdb_udfs(connection):
 
 def _duck_wrap(func):
     def call(*args):
+        global last_error
         try:
             return func(list(args))
+        except OracleSqlError as exc:
+            # an error Oracle raises too (TO_NUMBER('abc'), BAR_CHART's width):
+            # kept for SqlEngine.translate_error, as the SQLite wrapper does
+            last_error = exc
+            raise
         except Exception:
             # Match the SQLite wrapper: a bad argument yields NULL rather than
             # aborting the whole statement, and the PL/SQL layer does the

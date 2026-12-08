@@ -1833,6 +1833,54 @@ class PostgresAdapter(EngineAdapter):
          "SELECT CASE WHEN y % 100 >= 10 AND y >= 100"
          " THEN sqlingpl_spell(y / 100) || ' ' || sqlingpl_spell(y % 100) ELSE sqlingpl_spell(y) END",
          "IMMUTABLE"),
+        # BAR_CHART (Oracle 26ai, 23.26.4): sql_functions._bar_chart is the
+        # same rules in Python, checked against Oracle.  One body; the
+        # overloads give Oracle's defaults -- 100, 0, 10 for a number, 1, 0, 1
+        # for a BOOLEAN -- and tell an omitted symbol (the block characters)
+        # from a NULL one (an error).
+        ("sqlingpl_bar_chart", "v numeric, mx numeric, mn numeric, w numeric, sym text, has_sym boolean", "text",
+         "DECLARE units numeric; full_ integer; e numeric; part integer; bar text; "
+         "BEGIN "
+         " IF w IS NULL THEN RAISE EXCEPTION 'ORA-60712: WIDTH value in BAR_CHART cannot be NULL.'; END IF; "
+         " IF w < 1 OR w > 1000 THEN "
+         "  RAISE EXCEPTION 'ORA-60714: WIDTH value in BAR_CHART function not between 1 and 1000.'; END IF; "
+         " IF has_sym THEN "
+         "  IF sym IS NULL OR sym = '' THEN "
+         "   RAISE EXCEPTION 'ORA-60711: SYMBOL parameter in BAR_CHART function cannot be NULL'; END IF; "
+         "  IF btrim(sym) = '' THEN "
+         "   RAISE EXCEPTION 'ORA-60713: SYMBOL parameter in BAR_CHART function cannot be an empty string'; END IF; "
+         "  IF char_length(sym) <> 1 THEN "
+         "   RAISE EXCEPTION 'ORA-60708: SYMBOL parameter in BAR_CHART not a single character'; END IF; "
+         " END IF; "
+         " IF v IS NULL OR mx IS NULL OR mn IS NULL OR mx <= mn THEN RETURN NULL; END IF; "
+         " units := greatest(0, least(1, (v - mn) / (mx - mn))) * w; "
+         " IF has_sym THEN "
+         "  bar := repeat(sym, floor(units + 0.5)::integer); "
+         " ELSE "
+         # whole blocks, then the rest to the nearest eighth -- none under one eighth
+         "  full_ := floor(units)::integer; e := (units - full_) * 8; "
+         "  part := CASE WHEN e >= 1 THEN floor(e + 0.5)::integer ELSE 0 END; "
+         "  IF part = 8 THEN full_ := full_ + 1; part := 0; END IF; "
+         "  bar := repeat(chr(9608), full_) || CASE WHEN part > 0 THEN chr(9616 - part) ELSE '' END; "
+         " END IF; "
+         " RETURN rpad(bar, greatest(char_length(bar), floor(w)::integer)); "
+         "END",
+         "IMMUTABLE", "plpgsql"),
+        ("bar_chart", "v numeric, mx numeric DEFAULT 100, mn numeric DEFAULT 0, w numeric DEFAULT 10", "text",
+         "SELECT sqlingpl_bar_chart(v, mx, mn, w, NULL, false)", "IMMUTABLE"),
+        ("bar_chart", "v numeric, mx numeric, mn numeric, w numeric, sym text", "text",
+         "SELECT sqlingpl_bar_chart(v, mx, mn, w, sym, true)", "IMMUTABLE"),
+        # BAR_CHART(NULL) and BAR_CHART('42') were ambiguous between the number
+        # and BOOLEAN forms; an untyped literal takes text first, read as Oracle
+        # reads it, as a number
+        ("bar_chart", "v text, mx numeric DEFAULT 100, mn numeric DEFAULT 0, w numeric DEFAULT 10", "text",
+         "SELECT sqlingpl_bar_chart(v::numeric, mx, mn, w, NULL, false)", "IMMUTABLE"),
+        ("bar_chart", "v text, mx numeric, mn numeric, w numeric, sym text", "text",
+         "SELECT sqlingpl_bar_chart(v::numeric, mx, mn, w, sym, true)", "IMMUTABLE"),
+        ("bar_chart", "v boolean, mx numeric DEFAULT 1, mn numeric DEFAULT 0, w numeric DEFAULT 1", "text",
+         "SELECT sqlingpl_bar_chart(v::integer, mx, mn, w, NULL, false)", "IMMUTABLE"),
+        ("bar_chart", "v boolean, mx numeric, mn numeric, w numeric, sym text", "text",
+         "SELECT sqlingpl_bar_chart(v::integer, mx, mn, w, sym, true)", "IMMUTABLE"),
         # MONTHS_BETWEEN: Oracle's formula -- year and month diffs, a whole
         # number when the days of the month are the same or both are the
         # last day of their month (28-FEB-07 and 30-NOV-06 are 3), else the

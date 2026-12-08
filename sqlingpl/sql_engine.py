@@ -1352,6 +1352,26 @@ def _to_char_replacement(arguments):
     return "(" + " || ".join(parts) + ")" if parts else plain
 
 
+_BAR_CHART_CALL = re.compile(r"(?<![\w.])BAR_CHART\s*\(", re.IGNORECASE)
+
+
+def rewrite_bar_chart_boolean(sql):
+    """``BAR_CHART(TRUE)`` on an engine whose BOOLEAN is a number (SQLite,
+    MariaDB): a literal TRUE or FALSE takes a BOOLEAN's defaults -- maximum 1,
+    width 1 -- where 1 would otherwise be taken as 1 out of 100.  Only a
+    literal can be told apart; a BOOLEAN column there is a number."""
+    if not _BAR_CHART_CALL.search(sql):
+        return sql
+    return _rewrite_nested(sql, [(_BAR_CHART_CALL, _bar_chart_boolean_replacement)])
+
+
+def _bar_chart_boolean_replacement(arguments):
+    defaults = ["1", "0", "1"]                 # maximum, minimum, width
+    if arguments and arguments[0].strip().upper() in ("TRUE", "FALSE") and len(arguments) < 4:
+        arguments = arguments + defaults[len(arguments) - 1:]
+    return "BAR_CHART(%s)" % ",".join(arguments)
+
+
 def _to_date_replacement(arguments):
     if len(arguments) >= 2:
         # A mask: read the Oracle way (sqlingpl_to_timestamp in adapters --
@@ -9978,6 +9998,7 @@ class SqlEngine:
             sql = _ensure_recursive_with(sql)
         if self.adapter.name in ("sqlite", "mariadb"):
             sql = rewrite_cast_dates(sql, self.adapter.name)
+            sql = rewrite_bar_chart_boolean(sql)
         if self.adapter.name in ("sqlite", "duckdb"):
             sql = rewrite_extract(sql, self.adapter.name)
         if self.adapter.name == "mariadb":
@@ -10842,6 +10863,7 @@ class SqlEngine:
         # And EXTRACT, which SQLite has not got (execute() rewrites it too).
         if self.adapter.name in ("sqlite", "mariadb"):
             sql = rewrite_cast_dates(sql, self.adapter.name)
+            sql = rewrite_bar_chart_boolean(sql)
         if self.adapter.name in ("sqlite", "duckdb"):
             sql = rewrite_extract(sql, self.adapter.name)
         if self.adapter.name == "mariadb":
@@ -11019,6 +11041,12 @@ class SqlEngine:
             # RAISE(ABORT, 'ORA-01407: ...') in a SQLite trigger, RAISE EXCEPTION
             # in a Postgres one: the Oracle error it says it is
             return errors.PlsqlError(-int(raised.group(1)), raised.group(2).split("\n")[0])
+        if "user-defined function raised exception" in lowered or "oraclesqlerror" in lowered:
+            # SQLite's wording, and DuckDB's (it names the Python exception)
+            from . import sql_functions
+            raised, sql_functions.last_error = sql_functions.last_error, None
+            if raised is not None:
+                return errors.PlsqlError(raised.code, raised.message)
         if re.search(r"operator does not exist", lowered):
             # Postgres: an operator for these types -- timestamp + integer -- is a
             # type mismatch, not the missing table the "does not exist" rule took it for
@@ -11033,11 +11061,6 @@ class SqlEngine:
         if re.search(r"function \S+\(.*\) does not exist", lowered):
             # Postgres: an unknown function is an invalid identifier, not a missing table.
             return errors.PlsqlError(-904, "invalid identifier (%s)" % text.split("\n")[0])
-        if "user-defined function raised exception" in lowered:
-            from . import sql_functions
-            raised, sql_functions.last_error = sql_functions.last_error, None
-            if raised is not None:
-                return errors.PlsqlError(raised.code, raised.message)
 
         # A missing schema, reported differently by every engine.  SQLite
         # calls it an unknown database, DuckDB an unknown schema, Postgres

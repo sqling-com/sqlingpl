@@ -1,0 +1,57 @@
+# BAR_CHART (Oracle 26ai, 23.26.4): defaults, eighths, symbols, fractional widths, NULLs
+# and errors.  Recorded from 23.26.4; the BOOLEAN forms are in bar_chart_boolean.query.
+v_0 | SELECT '[' || BAR_CHART(0) || ']' FROM dual
+v_1 | SELECT '[' || BAR_CHART(1) || ']' FROM dual
+v_1_25 | SELECT '[' || BAR_CHART(1.25) || ']' FROM dual
+v_1_8 | SELECT '[' || BAR_CHART(1.8) || ']' FROM dual
+v_1_9 | SELECT '[' || BAR_CHART(1.9) || ']' FROM dual
+v_4 | SELECT '[' || BAR_CHART(4) || ']' FROM dual
+v_6 | SELECT '[' || BAR_CHART(6) || ']' FROM dual
+v_6_25 | SELECT '[' || BAR_CHART(6.25) || ']' FROM dual
+v_7 | SELECT '[' || BAR_CHART(7) || ']' FROM dual
+v_10_9 | SELECT '[' || BAR_CHART(10.9) || ']' FROM dual
+v_11 | SELECT '[' || BAR_CHART(11) || ']' FROM dual
+v_11_9 | SELECT '[' || BAR_CHART(11.9) || ']' FROM dual
+v_12_4999 | SELECT '[' || BAR_CHART(12.4999) || ']' FROM dual
+v_12_5 | SELECT '[' || BAR_CHART(12.5) || ']' FROM dual
+v_18_75 | SELECT '[' || BAR_CHART(18.75) || ']' FROM dual
+v_42 | SELECT '[' || BAR_CHART(42) || ']' FROM dual
+v_50 | SELECT '[' || BAR_CHART(50) || ']' FROM dual
+v_99 | SELECT '[' || BAR_CHART(99) || ']' FROM dual
+v_99_99 | SELECT '[' || BAR_CHART(99.99) || ']' FROM dual
+v_100 | SELECT '[' || BAR_CHART(100) || ']' FROM dual
+v_150 | SELECT '[' || BAR_CHART(150) || ']' FROM dual
+v_neg5 | SELECT '[' || BAR_CHART(-5) || ']' FROM dual
+v_null | SELECT '[' || BAR_CHART(NULL) || ']' FROM dual
+v_str42str | SELECT '[' || BAR_CHART('42') || ']' FROM dual
+max_given | SELECT '[' || BAR_CHART(5, 10) || ']' FROM dual
+min_given | SELECT '[' || BAR_CHART(5, 10, 2) || ']' FROM dual
+width_20 | SELECT '[' || BAR_CHART(5, 10, 0, 20) || ']' FROM dual
+range_offset | SELECT '[' || BAR_CHART(15, 20, 10, 10) || ']' FROM dual
+negative_range | SELECT '[' || BAR_CHART(-5, -1, -10) || ']' FROM dual
+width_fraction | SELECT '[' || BAR_CHART(5, 10, 0, 2.7) || ']' FROM dual
+width_fraction_full | SELECT '[' || BAR_CHART(10, 10, 0, 2.7) || ']' FROM dual
+width_fraction_pad | SELECT '[' || BAR_CHART(42, 100, 0, 10.99) || ']' FROM dual
+width_1_4 | SELECT '[' || BAR_CHART(10, 10, 0, 1.4) || ']' FROM dual
+width_1000 | SELECT '[' || LENGTH(BAR_CHART(5, 10, 0, 1000)) || ']' FROM dual
+symbol_hash | SELECT '[' || BAR_CHART(5, 10, 0, 4, '#') || ']' FROM dual
+symbol_round_down | SELECT '[' || BAR_CHART(4.4, 10, 0, 10, '*') || ']' FROM dual
+symbol_round_half | SELECT '[' || BAR_CHART(4.5, 10, 0, 10, '*') || ']' FROM dual
+symbol_small | SELECT '[' || BAR_CHART(0.5, 10, 0, 10, '*') || ']' FROM dual
+symbol_tiny | SELECT '[' || BAR_CHART(0.4, 10, 0, 10, '*') || ']' FROM dual
+symbol_over_width | SELECT '[' || BAR_CHART(10, 10, 0, 2.7, '*') || ']' FROM dual
+symbol_accent | SELECT '[' || BAR_CHART(5, 10, 0, 10, 'é') || ']' FROM dual
+max_null | SELECT '[' || BAR_CHART(5, NULL) || ']' FROM dual
+min_null | SELECT '[' || BAR_CHART(5, 10, NULL) || ']' FROM dual
+max_equals_min | SELECT '[' || BAR_CHART(5, 10, 10) || ']' FROM dual
+min_over_max | SELECT '[' || BAR_CHART(5, 10, 20) || ']' FROM dual
+max_zero | SELECT '[' || BAR_CHART(5, 0) || ']' FROM dual
+err_width_null | SELECT '[' || BAR_CHART(5, 10, 0, NULL) || ']' FROM dual
+err_width_null_first | SELECT '[' || BAR_CHART(5, 10, NULL, NULL, NULL) || ']' FROM dual
+err_width_zero | SELECT '[' || BAR_CHART(5, 10, 0, 0) || ']' FROM dual
+err_width_half | SELECT '[' || BAR_CHART(5, 10, 0, 0.5) || ']' FROM dual
+err_width_big | SELECT '[' || BAR_CHART(5, 10, 0, 1001) || ']' FROM dual
+err_symbol_two | SELECT '[' || BAR_CHART(5, 10, 0, 10, 'ab') || ']' FROM dual
+err_symbol_null | SELECT '[' || BAR_CHART(5, 10, 0, 10, NULL) || ']' FROM dual
+err_symbol_space | SELECT '[' || BAR_CHART(5, 10, 0, 10, ' ') || ']' FROM dual
+over_a_table_column | SELECT n || ' ' || BAR_CHART(n, 40, 0, 8) FROM (SELECT 5 n FROM dual UNION ALL SELECT 17 FROM dual UNION ALL SELECT 33 FROM dual UNION ALL SELECT 40 FROM dual) ORDER BY n

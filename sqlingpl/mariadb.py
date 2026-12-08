@@ -230,6 +230,12 @@ _CALLS = {
     "instr": {3: ("instr", ", 1"), 4: ("instr", "")},
     "to_char": {1: ("to_char", ", NULL"), 2: ("to_char", "")},
     "add_months": {2: ("add_months", "")},
+    # BAR_CHART's defaults, and whether a symbol was given (omitted: the
+    # block characters; NULL: an error).  A BOOLEAN is a number here, so
+    # BAR_CHART(TRUE) takes a number's defaults.
+    "bar_chart": {1: ("bar_chart", ", 100, 0, 10, NULL, 0"), 2: ("bar_chart", ", 0, 10, NULL, 0"),
+                  3: ("bar_chart", ", 10, NULL, 0"), 4: ("bar_chart", ", NULL, 0"),
+                  5: ("bar_chart", ", 1")},
     "last_day": {1: ("last_day", "")},
     "utl_raw_cast_to_raw": {1: ("utl_raw_cast_to_raw", "")},
     "trunc_date": {1: ("trunc_date", ", 'DD'"), 2: ("trunc_date", "")},
@@ -1547,6 +1553,42 @@ _FUNCTIONS = [
      "  END IF; "
      " END WHILE; "
      " RETURN out_; END"),
+    # BAR_CHART (Oracle 26ai): sql_functions._bar_chart is the same rules in
+    # Python, checked against Oracle.  The arguments _CALLS fills in give the
+    # defaults.  Errors are signalled as their ORA- text (translate_error).
+    ("bar_chart", "v DECIMAL(65,30), mx DECIMAL(65,30), mn DECIMAL(65,30), w DECIMAL(65,30), "
+     "sym VARCHAR(10) CHARACTER SET utf8mb4, has_sym INT",
+     "VARCHAR(4000) CHARACTER SET utf8mb4", "DETERMINISTIC",
+     "BEGIN DECLARE units DECIMAL(65,30); DECLARE e DECIMAL(65,30); DECLARE full_ INT; DECLARE part INT; "
+     " DECLARE bar VARCHAR(4000) CHARACTER SET utf8mb4; "
+     " IF w IS NULL THEN SIGNAL SQLSTATE '45000' "
+     "  SET MESSAGE_TEXT = 'ORA-60712: WIDTH value in BAR_CHART cannot be NULL.'; END IF; "
+     " IF w < 1 OR w > 1000 THEN SIGNAL SQLSTATE '45000' "
+     "  SET MESSAGE_TEXT = 'ORA-60714: WIDTH value in BAR_CHART function not between 1 and 1000.'; END IF; "
+     " IF has_sym THEN "
+     # a length, not sym = '': MariaDB compares ' ' = '' as true
+     "  IF sym IS NULL OR CHAR_LENGTH(sym) = 0 THEN SIGNAL SQLSTATE '45000' "
+     "   SET MESSAGE_TEXT = 'ORA-60711: SYMBOL parameter in BAR_CHART function cannot be NULL'; END IF; "
+     "  IF TRIM(sym) = '' THEN SIGNAL SQLSTATE '45000' "
+     "   SET MESSAGE_TEXT = 'ORA-60713: SYMBOL parameter in BAR_CHART function cannot be an empty string'; END IF; "
+     "  IF CHAR_LENGTH(sym) <> 1 THEN SIGNAL SQLSTATE '45000' "
+     "   SET MESSAGE_TEXT = 'ORA-60708: SYMBOL parameter in BAR_CHART not a single character'; END IF; "
+     " END IF; "
+     " IF v IS NULL OR mx IS NULL OR mn IS NULL OR mx <= mn THEN RETURN NULL; END IF; "
+     " SET units = GREATEST(0, LEAST(1, (v - mn) / (mx - mn))) * w; "
+     " IF has_sym THEN "
+     "  SET bar = REPEAT(sym, FLOOR(units + 0.5)); "
+     " ELSE "
+     # whole blocks, then the rest to the nearest eighth -- none under one eighth
+     "  SET full_ = FLOOR(units); SET e = (units - full_) * 8; "
+     "  SET part = IF(e >= 1, FLOOR(e + 0.5), 0); "
+     "  IF part = 8 THEN SET full_ = full_ + 1; SET part = 0; END IF; "
+     "  SET bar = CONCAT(REPEAT(_utf8mb4 X'E29688', full_), "
+     "   IF(part > 0, ELT(part, _utf8mb4 X'E2968F', _utf8mb4 X'E2968E', _utf8mb4 X'E2968D', "
+     "    _utf8mb4 X'E2968C', _utf8mb4 X'E2968B', _utf8mb4 X'E2968A', _utf8mb4 X'E29689'), '')); "
+     " END IF; "
+     " RETURN RPAD(bar, GREATEST(CHAR_LENGTH(bar), FLOOR(w)), ' '); "
+     "END"),
     # LAST_DAY and ADD_MONTHS keep the time of day, as Oracle's do; ADD_MONTHS
     # also takes a month's last day to the target month's last day (Feb 29 +
     # 1 month is Mar 31), which MariaDB's own does not.
@@ -2120,6 +2162,10 @@ class MariaDbAdapter(EngineAdapter):
         if not args or not isinstance(args[0], int):
             return None
         code, text = args[0], str(args[1]) if len(args) > 1 else str(exc)
+        raised = re.match(r"ORA-(\d{5}):\s*(.*)", text)
+        if code == 1644 and raised:
+            # SIGNAL in one of our stored functions (BAR_CHART): the Oracle error it names
+            return errors.PlsqlError(-int(raised.group(1)), raised.group(2))
         if 20000 <= code <= 20999:
             # RAISE_APPLICATION_ERROR in a database copy of a function
             # (sqlingpl.native.mariadb) signals with the code as MYSQL_ERRNO.

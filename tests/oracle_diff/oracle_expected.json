@@ -1,4 +1,345 @@
 {
+ "bar_chart.err_symbol_null": [
+  [],
+  "ORA-60711"
+ ],
+ "bar_chart.err_symbol_space": [
+  [],
+  "ORA-60713"
+ ],
+ "bar_chart.err_symbol_two": [
+  [],
+  "ORA-60708"
+ ],
+ "bar_chart.err_width_big": [
+  [],
+  "ORA-60714"
+ ],
+ "bar_chart.err_width_half": [
+  [],
+  "ORA-60714"
+ ],
+ "bar_chart.err_width_null": [
+  [],
+  "ORA-60712"
+ ],
+ "bar_chart.err_width_null_first": [
+  [],
+  "ORA-60712"
+ ],
+ "bar_chart.err_width_zero": [
+  [],
+  "ORA-60714"
+ ],
+ "bar_chart.max_equals_min": [
+  [
+   "[]"
+  ],
+  null
+ ],
+ "bar_chart.max_given": [
+  [
+   "[\u2588\u2588\u2588\u2588\u2588     ]"
+  ],
+  null
+ ],
+ "bar_chart.max_null": [
+  [
+   "[]"
+  ],
+  null
+ ],
+ "bar_chart.max_zero": [
+  [
+   "[]"
+  ],
+  null
+ ],
+ "bar_chart.min_given": [
+  [
+   "[\u2588\u2588\u2588\u258a      ]"
+  ],
+  null
+ ],
+ "bar_chart.min_null": [
+  [
+   "[]"
+  ],
+  null
+ ],
+ "bar_chart.min_over_max": [
+  [
+   "[]"
+  ],
+  null
+ ],
+ "bar_chart.negative_range": [
+  [
+   "[\u2588\u2588\u2588\u2588\u2588\u258c    ]"
+  ],
+  null
+ ],
+ "bar_chart.over_a_table_column": [
+  [
+   "5 \u2588       ",
+   "17 \u2588\u2588\u2588\u258d    ",
+   "33 \u2588\u2588\u2588\u2588\u2588\u2588\u258b ",
+   "40 \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588"
+  ],
+  null
+ ],
+ "bar_chart.range_offset": [
+  [
+   "[\u2588\u2588\u2588\u2588\u2588     ]"
+  ],
+  null
+ ],
+ "bar_chart.symbol_accent": [
+  [
+   "[\u00e9\u00e9\u00e9\u00e9\u00e9     ]"
+  ],
+  null
+ ],
+ "bar_chart.symbol_hash": [
+  [
+   "[##  ]"
+  ],
+  null
+ ],
+ "bar_chart.symbol_over_width": [
+  [
+   "[***]"
+  ],
+  null
+ ],
+ "bar_chart.symbol_round_down": [
+  [
+   "[****      ]"
+  ],
+  null
+ ],
+ "bar_chart.symbol_round_half": [
+  [
+   "[*****     ]"
+  ],
+  null
+ ],
+ "bar_chart.symbol_small": [
+  [
+   "[*         ]"
+  ],
+  null
+ ],
+ "bar_chart.symbol_tiny": [
+  [
+   "[          ]"
+  ],
+  null
+ ],
+ "bar_chart.v_0": [
+  [
+   "[          ]"
+  ],
+  null
+ ],
+ "bar_chart.v_1": [
+  [
+   "[          ]"
+  ],
+  null
+ ],
+ "bar_chart.v_100": [
+  [
+   "[\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588]"
+  ],
+  null
+ ],
+ "bar_chart.v_10_9": [
+  [
+   "[\u2588         ]"
+  ],
+  null
+ ],
+ "bar_chart.v_11": [
+  [
+   "[\u2588         ]"
+  ],
+  null
+ ],
+ "bar_chart.v_11_9": [
+  [
+   "[\u2588\u258e        ]"
+  ],
+  null
+ ],
+ "bar_chart.v_12_4999": [
+  [
+   "[\u2588\u258e        ]"
+  ],
+  null
+ ],
+ "bar_chart.v_12_5": [
+  [
+   "[\u2588\u258e        ]"
+  ],
+  null
+ ],
+ "bar_chart.v_150": [
+  [
+   "[\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588]"
+  ],
+  null
+ ],
+ "bar_chart.v_18_75": [
+  [
+   "[\u2588\u2589        ]"
+  ],
+  null
+ ],
+ "bar_chart.v_1_25": [
+  [
+   "[\u258f         ]"
+  ],
+  null
+ ],
+ "bar_chart.v_1_8": [
+  [
+   "[\u258f         ]"
+  ],
+  null
+ ],
+ "bar_chart.v_1_9": [
+  [
+   "[\u258e         ]"
+  ],
+  null
+ ],
+ "bar_chart.v_4": [
+  [
+   "[\u258d         ]"
+  ],
+  null
+ ],
+ "bar_chart.v_42": [
+  [
+   "[\u2588\u2588\u2588\u2588\u258e     ]"
+  ],
+  null
+ ],
+ "bar_chart.v_50": [
+  [
+   "[\u2588\u2588\u2588\u2588\u2588     ]"
+  ],
+  null
+ ],
+ "bar_chart.v_6": [
+  [
+   "[\u258b         ]"
+  ],
+  null
+ ],
+ "bar_chart.v_6_25": [
+  [
+   "[\u258b         ]"
+  ],
+  null
+ ],
+ "bar_chart.v_7": [
+  [
+   "[\u258a         ]"
+  ],
+  null
+ ],
+ "bar_chart.v_99": [
+  [
+   "[\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2589]"
+  ],
+  null
+ ],
+ "bar_chart.v_99_99": [
+  [
+   "[\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588]"
+  ],
+  null
+ ],
+ "bar_chart.v_neg5": [
+  [
+   "[          ]"
+  ],
+  null
+ ],
+ "bar_chart.v_null": [
+  [
+   "[]"
+  ],
+  null
+ ],
+ "bar_chart.v_str42str": [
+  [
+   "[\u2588\u2588\u2588\u2588\u258e     ]"
+  ],
+  null
+ ],
+ "bar_chart.width_1000": [
+  [
+   "[1000]"
+  ],
+  null
+ ],
+ "bar_chart.width_1_4": [
+  [
+   "[\u2588\u258d]"
+  ],
+  null
+ ],
+ "bar_chart.width_20": [
+  [
+   "[\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588          ]"
+  ],
+  null
+ ],
+ "bar_chart.width_fraction": [
+  [
+   "[\u2588\u258d]"
+  ],
+  null
+ ],
+ "bar_chart.width_fraction_full": [
+  [
+   "[\u2588\u2588\u258a]"
+  ],
+  null
+ ],
+ "bar_chart.width_fraction_pad": [
+  [
+   "[\u2588\u2588\u2588\u2588\u258b     ]"
+  ],
+  null
+ ],
+ "bar_chart_boolean.bool_false": [
+  [
+   "[ ]"
+  ],
+  null
+ ],
+ "bar_chart_boolean.bool_symbol": [
+  [
+   "[xxxxx]"
+  ],
+  null
+ ],
+ "bar_chart_boolean.bool_true": [
+  [
+   "[\u2588]"
+  ],
+  null
+ ],
+ "bar_chart_boolean.bool_width": [
+  [
+   "[\u2588\u2588\u2588\u2588\u2588]"
+  ],
+  null
+ ],
  "conversion.binary_double": [
   [
    "0"

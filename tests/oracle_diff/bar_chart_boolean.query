@@ -1,0 +1,5 @@
+# BAR_CHART of a BOOLEAN (Oracle 26ai, 23.26.4): max 1, width 1 by default.
+bool_true | SELECT '[' || BAR_CHART(TRUE) || ']' FROM dual
+bool_false | SELECT '[' || BAR_CHART(FALSE) || ']' FROM dual
+bool_width | SELECT '[' || BAR_CHART(TRUE, 1, 0, 5) || ']' FROM dual
+bool_symbol | SELECT '[' || BAR_CHART(TRUE, 1, 0, 5, 'x') || ']' FROM dual
