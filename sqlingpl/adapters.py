@@ -1000,7 +1000,7 @@ class DuckdbAdapter(EngineAdapter):
             "CURRENT_TIMESTAMP": "current_localtimestamp()",
             "LOCALTIMESTAMP": "current_localtimestamp()",
             "USER": "'%s'" % session_user().replace("'", "''"),
-            "SYS_GUID": "uuid()",
+            "SYS_GUID": "sys_guid()",          # 32 hex digits, as Oracle's; uuid() has hyphens
         }
 
     @property
@@ -1881,6 +1881,92 @@ class PostgresAdapter(EngineAdapter):
          "SELECT sqlingpl_bar_chart(v::integer, mx, mn, w, NULL, false)", "IMMUTABLE"),
         ("bar_chart", "v boolean, mx numeric, mn numeric, w numeric, sym text", "text",
          "SELECT sqlingpl_bar_chart(v::integer, mx, mn, w, sym, true)", "IMMUTABLE"),
+        # DATEDIFF / DATEADD (Oracle 26ai, 23.26.1) -- modern_sql writes them as
+        # these, the unit as a string; sql_functions._datediff / _dateadd are the
+        # same rules in Python, checked against Oracle.  DATEDIFF counts the
+        # unit's boundaries crossed (weeks start on Sunday); DATEADD rounds n
+        # half away from zero, and + interval ends a month on its last day.
+        ("sqlingpl_datediff", "unit text, a timestamp, b timestamp", "bigint",
+         "DECLARE u text := upper(btrim(unit)); "
+         "BEGIN "
+         " IF unit IS NULL OR a IS NULL OR b IS NULL THEN RETURN NULL; END IF; "
+         " IF u NOT IN ('YEAR', 'QUARTER', 'MONTH', 'WEEK', 'DAY', 'HOUR', 'MINUTE', 'SECOND', 'MILLISECOND', 'MICROSECOND', 'NANOSECOND') THEN "
+         "  RAISE EXCEPTION 'ORA-03410: The time unit for DATEDIFF/TIMESTAMPDIFF or DATEADD is invalid.'; END IF; "
+         " RETURN CASE u "
+         "  WHEN 'YEAR' THEN extract(year FROM b) - extract(year FROM a) "
+         "  WHEN 'QUARTER' THEN (extract(year FROM b) * 4 + extract(quarter FROM b)) "
+         "   - (extract(year FROM a) * 4 + extract(quarter FROM a)) "
+         "  WHEN 'MONTH' THEN (extract(year FROM b) * 12 + extract(month FROM b)) "
+         "   - (extract(year FROM a) * 12 + extract(month FROM a)) "
+         "  WHEN 'WEEK' THEN ((b::date - extract(dow FROM b)::integer) - (a::date - extract(dow FROM a)::integer)) / 7 "
+         "  WHEN 'DAY' THEN b::date - a::date "
+         "  WHEN 'HOUR' THEN floor(extract(epoch FROM b) / 3600) - floor(extract(epoch FROM a) / 3600) "
+         "  WHEN 'MINUTE' THEN floor(extract(epoch FROM b) / 60) - floor(extract(epoch FROM a) / 60) "
+         "  WHEN 'SECOND' THEN floor(extract(epoch FROM b)) - floor(extract(epoch FROM a)) "
+         "  WHEN 'MILLISECOND' THEN floor(extract(epoch FROM b) * 1000) - floor(extract(epoch FROM a) * 1000) "
+         "  WHEN 'MICROSECOND' THEN floor(extract(epoch FROM b) * 1000000) - floor(extract(epoch FROM a) * 1000000) "
+         "  ELSE (extract(epoch FROM b) - extract(epoch FROM a)) * 1000000000 END; "
+         "END",
+         "IMMUTABLE", "plpgsql"),
+        ("sqlingpl_dateadd", "unit text, n numeric, d timestamp", "timestamp",
+         "DECLARE u text := upper(btrim(unit)); k bigint; "
+         "BEGIN "
+         " IF unit IS NULL OR n IS NULL OR d IS NULL THEN RETURN NULL; END IF; "
+         " IF u NOT IN ('YEAR', 'QUARTER', 'MONTH', 'WEEK', 'DAY', 'HOUR', 'MINUTE', 'SECOND', 'MILLISECOND', 'MICROSECOND', 'NANOSECOND') THEN "
+         "  RAISE EXCEPTION 'ORA-03410: The time unit for DATEDIFF/TIMESTAMPDIFF or DATEADD is invalid.'; END IF; "
+         " k := round(n); "
+         " RETURN CASE u "
+         "  WHEN 'YEAR' THEN d + make_interval(months => (k * 12)::integer) "
+         "  WHEN 'QUARTER' THEN d + make_interval(months => (k * 3)::integer) "
+         "  WHEN 'MONTH' THEN d + make_interval(months => k::integer) "
+         "  WHEN 'WEEK' THEN d + k * interval '7 days' "
+         "  WHEN 'DAY' THEN d + k * interval '1 day' "
+         "  WHEN 'HOUR' THEN d + k * interval '1 hour' "
+         "  WHEN 'MINUTE' THEN d + k * interval '1 minute' "
+         "  WHEN 'SECOND' THEN d + k * interval '1 second' "
+         "  WHEN 'MILLISECOND' THEN d + k * interval '1 millisecond' "
+         "  WHEN 'MICROSECOND' THEN d + k * interval '1 microsecond' "
+         "  ELSE d + trunc(k / 1000.0) * interval '1 microsecond' END; "
+         "END",
+         "IMMUTABLE", "plpgsql"),
+        # IS_UUID / UUID_TO_RAW / RAW_TO_UUID (23.9): 8-4-4-4-12 or 32 hex
+        # digits, in braces or not; nil, max, or version 4/5/7 with the RFC
+        # variant (sql_functions._uuid_digits)
+        ("is_uuid", "s text", "boolean",
+         "DECLARE h text; "
+         "BEGIN "
+         " IF s IS NULL THEN RETURN NULL; END IF; "
+         " IF s !~ '^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32})$' "
+         "  AND s !~ '^[{]([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32})[}]$' "
+         " THEN RETURN false; END IF; "
+         " h := lower(replace(btrim(s, '{}'), '-', '')); "
+         " RETURN h = repeat('0', 32) OR h = repeat('f', 32) "
+         "  OR (substr(h, 13, 1) IN ('4', '5', '7') AND substr(h, 17, 1) IN ('8', '9', 'a', 'b')); "
+         "END",
+         "IMMUTABLE", "plpgsql"),
+        ("uuid_to_raw", "s text", "bytea",
+         "BEGIN "
+         " IF s IS NULL THEN RETURN NULL; END IF; "
+         " IF NOT is_uuid(s) THEN RAISE EXCEPTION 'ORA-62432: % is not a valid UUID value.', s; END IF; "
+         " RETURN decode(lower(replace(btrim(s, '{}'), '-', '')), 'hex'); "
+         "END",
+         "IMMUTABLE", "plpgsql"),
+        ("raw_to_uuid", "r bytea", "text",
+         "DECLARE h text := encode(r, 'hex'); "
+         "BEGIN "
+         " IF r IS NULL THEN RETURN NULL; END IF; "
+         " IF length(r) <> 16 OR NOT is_uuid(h) THEN "
+         "  RAISE EXCEPTION 'ORA-62432: % is not a valid UUID value.', upper(h); END IF; "
+         " RETURN substr(h, 1, 8) || '-' || substr(h, 9, 4) || '-' || substr(h, 13, 4) || '-' "
+         "  || substr(h, 17, 4) || '-' || substr(h, 21, 12); "
+         "END",
+         "IMMUTABLE", "plpgsql"),
+        # CEIL / FLOOR of a date (23ai): the next midnight unless it is one; its midnight
+        ("ceil", "d timestamp", "timestamp",
+         "SELECT CASE WHEN d = date_trunc('day', d) THEN d ELSE date_trunc('day', d) + interval '1 day' END",
+         "IMMUTABLE"),
+        ("floor", "d timestamp", "timestamp",
+         "SELECT date_trunc('day', d)", "IMMUTABLE"),
         # MONTHS_BETWEEN: Oracle's formula -- year and month diffs, a whole
         # number when the days of the month are the same or both are the
         # last day of their month (28-FEB-07 and 30-NOV-06 are 3), else the

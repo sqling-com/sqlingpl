@@ -4249,6 +4249,29 @@ def rewrite_three_part_calls_for_sqlite(sql):
     return _sub_outside_quotes(_THREE_PART_CALL, flatten, sql)
 
 
+_DEFAULT_CALL = re.compile(r"\bDEFAULT\s+(?:ON\s+NULL\s+)?(?=[A-Za-z_][\w$#.]*\s*\()", re.IGNORECASE)
+
+
+def _parenthesize_call_defaults(sql):
+    """``DEFAULT SYS_GUID()`` -> ``DEFAULT (SYS_GUID())``: SQLite takes a column
+    default that calls a function only in parentheses, and refused the
+    statement -- DEFAULT SYS_GUID(), DEFAULT TO_DATE(...).  Bare words
+    (SYSDATE, USER) and literals were always fine."""
+    code = _strip_sql_noise(sql)
+    out, at = [], 0
+    for found in _DEFAULT_CALL.finditer(code):
+        start = found.end()
+        paren = code.index("(", start)
+        inner, close = _balanced(sql, paren)
+        if inner is None or start < at:
+            continue
+        out.append(sql[at:start])
+        out.append("(" + sql[start:close] + ")")
+        at = close
+    out.append(sql[at:])
+    return "".join(out)
+
+
 def rewrite_sequence_references(sql):
     """``seq.NEXTVAL`` into ``(nextval('seq'))``, outside quoted text.
 
@@ -8871,6 +8894,8 @@ class SqlEngine:
         if word not in ("CREATE", "ALTER"):
             return sql
         sql = _sub_outside_quotes(self._CHAR_SEMANTICS, r"\1(\2)", sql)
+        if self.adapter.name == "sqlite":
+            sql = _parenthesize_call_defaults(sql)
         sql = _sub_outside_quotes(self._STAR_PRECISION, _star_precision, sql)
         sql = self._rewrite_timestamp_tz(sql)
         if not self.adapter.needs_oracle_type_rewrite:
@@ -11135,6 +11160,10 @@ class SqlEngine:
                 self._clear_aborted_transaction()
             self._tx_already_recovered = False
             return errors.predefined("DUP_VAL_ON_INDEX", text)
+        if re.search(r'column "[^"]+"(?: of relation "[^"]+")? does not exist', lowered):
+            # Postgres: an unknown column is an invalid identifier, not the missing
+            # table the rule below took it for
+            return errors.PlsqlError(-904, "invalid identifier (%s)" % text.split("\n")[0])
         if "no such table" in lowered or "does not exist" in lowered \
                 or "not found" in lowered and "table" in lowered:
             return errors.PlsqlError(-942, "table or view does not exist (%s)" % text)
@@ -11259,7 +11288,7 @@ _ALTER_COMPILE = re.compile(
 # ALTER TABLE t MODIFY ("SYS_NC_OID$" DEFAULT SYS_OP_GUID()) -- exp's
 # statement for an object table's object identifiers, which nothing here has.
 _ALTER_OBJECT_ID = re.compile(
-    r"""^\s*ALTER\s+TABLE\s+\S+\s+MODIFY\s*\(\s*"?SYS_NC_OID\$"?\s+DEFAULT\s+SYS_OP_GUID\s*\(\s*\)\s*\)\s*;?\s*$""",
+    r"""^\s*ALTER\s+TABLE\s+\S+\s+MODIFY\s*\(\s*"?SYS_NC_OID\$"?\s+DEFAULT\s+\(?\s*SYS_OP_GUID\s*\(\s*\)\s*\)?\s*\)\s*;?\s*$""",
     re.IGNORECASE)
 
 

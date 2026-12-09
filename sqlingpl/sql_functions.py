@@ -700,14 +700,167 @@ def _sign(args):
     return 0 if value == 0 else (1 if value > 0 else -1)
 
 
+# A date as SQLite holds it: CEIL / FLOOR of one is a date (23ai), not a number.
+_DATE_TEXT = re.compile(r"^\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}:\d{2}(?:\.\d+)?)?$")
+
+
+def _is_date_value(value):
+    return isinstance(value, datetime.date) or (isinstance(value, str) and _DATE_TEXT.match(value) is not None)
+
+
+def _ceil_date(args):
+    """CEIL(date): the next midnight, or the date itself when it is one (23ai)."""
+    when = _d(args[0])
+    if when is None:
+        return None
+    day = when.replace(hour=0, minute=0, second=0, microsecond=0)
+    return date_text(day if when == day else day + datetime.timedelta(days=1))
+
+
+def _floor_date(args):
+    """FLOOR(date): its midnight, as TRUNC(date) (23ai)."""
+    when = _d(args[0])
+    return None if when is None else date_text(when.replace(hour=0, minute=0, second=0, microsecond=0))
+
+
 def _ceil(args):
+    if _is_date_value(args[0]):
+        return _ceil_date(args)
     value = _n(args[0])
     return None if value is None else int(math.ceil(value))
 
 
 def _floor(args):
+    if _is_date_value(args[0]):
+        return _floor_date(args)
     value = _n(args[0])
     return None if value is None else int(math.floor(value))
+
+
+# DATEDIFF / DATEADD (Oracle 26ai, 23.26.1): the units Oracle takes, full names only.
+_DATE_PARTS = ("YEAR", "QUARTER", "MONTH", "WEEK", "DAY", "HOUR", "MINUTE", "SECOND",
+               "MILLISECOND", "MICROSECOND", "NANOSECOND")
+_MICROS = {"HOUR": 3600000000, "MINUTE": 60000000, "SECOND": 1000000, "MILLISECOND": 1000,
+           "MICROSECOND": 1}
+
+
+def _date_part(unit):
+    part = str(unit).strip().upper()
+    if part not in _DATE_PARTS:
+        raise OracleSqlError(-3410, "The time unit for DATEDIFF/TIMESTAMPDIFF or DATEADD is invalid.")
+    return part
+
+
+def _micros(when):
+    return ((when - datetime.datetime(1, 1, 1)).days * 86400000000 + when.hour * 3600000000
+            + when.minute * 60000000 + when.second * 1000000 + when.microsecond)
+
+
+def _datediff(args):
+    """DATEDIFF(unit, start, end): the unit's boundaries crossed between them -- one
+    YEAR from 31 Dec 23:59:59 to 1 Jan 00:00:01 -- negative when end comes first.
+    Weeks start on Sunday.  Checked against Oracle 23.26.4."""
+    unit, start, end = args[0], _d(args[1]), _d(args[2])
+    if unit is None or start is None or end is None:
+        return None
+    part = _date_part(unit)
+    if part == "YEAR":
+        return end.year - start.year
+    if part == "QUARTER":
+        return (end.year * 4 + (end.month - 1) // 3) - (start.year * 4 + (start.month - 1) // 3)
+    if part == "MONTH":
+        return (end.year * 12 + end.month) - (start.year * 12 + start.month)
+    if part == "WEEK":
+        def sunday(when):
+            return when.date() - datetime.timedelta(days=(when.weekday() + 1) % 7)
+        return (sunday(end) - sunday(start)).days // 7
+    if part == "DAY":
+        return (end.date() - start.date()).days
+    if part == "NANOSECOND":
+        return (_micros(end) - _micros(start)) * 1000
+    size = _MICROS[part]
+    return _micros(end) // size - _micros(start) // size
+
+
+def _dateadd(args):
+    """DATEADD(unit, n, date): n rounded half away from zero, then added; months,
+    quarters and years end on the month's last day when it is shorter (31 Jan + 1
+    MONTH is 28 Feb), without ADD_MONTHS's last-day rule (28 Feb + 1 MONTH is 28
+    Mar).  Checked against Oracle 23.26.4."""
+    unit, number, when = args[0], args[1], _d(args[2])
+    if unit is None or number is None or when is None:
+        return None
+    part = _date_part(unit)
+    count = int(Decimal(str(number)).to_integral_value(rounding=ROUND_HALF_UP))
+    if part in ("YEAR", "QUARTER", "MONTH"):
+        import calendar
+        months = when.year * 12 + when.month - 1 + count * {"YEAR": 12, "QUARTER": 3, "MONTH": 1}[part]
+        year, month = divmod(months, 12)
+        day = min(when.day, calendar.monthrange(year, month + 1)[1])
+        return date_text(when.replace(year=year, month=month + 1, day=day))
+    if part == "WEEK":
+        step = datetime.timedelta(weeks=count)
+    elif part == "DAY":
+        step = datetime.timedelta(days=count)
+    elif part == "NANOSECOND":
+        step = datetime.timedelta(microseconds=int(count / 1000))
+    else:
+        step = datetime.timedelta(microseconds=count * _MICROS[part])
+    return _stamp_text(when + step)
+
+
+def _stamp_text(when):
+    """date_text, keeping a fraction of a second: TIMESTAMP + 1500 MILLISECOND."""
+    if not when.microsecond:
+        return date_text(when)
+    return when.strftime("%Y-%m-%d %H:%M:%S") + (".%06d" % when.microsecond).rstrip("0")
+
+
+# IS_UUID / RAW_TO_UUID / UUID_TO_RAW (Oracle 23.9): 8-4-4-4-12 or 32 hex digits, in
+# braces or not; valid when nil, max, or version 4, 5 or 7 with the RFC variant.
+_UUID_FORM = re.compile(r"^(?:\{(?:%s)\}|(?:%s))$" % ((r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+                                                         r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32}",) * 2))
+
+
+def _uuid_digits(text):
+    """The 32 hex digits of a valid UUID text, lower case; None if it is not one."""
+    if _UUID_FORM.match(text) is None:
+        return None
+    digits = text.strip("{}").replace("-", "").lower()
+    if digits in ("0" * 32, "f" * 32) or (digits[12] in "457" and digits[16] in "89ab"):
+        return digits
+    return None
+
+
+def _is_uuid(args):
+    value = args[0]
+    if value is None:
+        return None
+    if isinstance(value, (int, float, Decimal)) and not isinstance(value, bool):
+        raise OracleSqlError(-22849, "Type NUMBER is not supported for this function or operator.")
+    return _uuid_digits(str(value)) is not None
+
+
+def _uuid_to_raw(args):
+    value = args[0]
+    if value is None:
+        return None
+    digits = _uuid_digits(str(value))
+    if digits is None:
+        raise OracleSqlError(-62432, "%s is not a valid UUID value." % value)
+    return bytes.fromhex(digits)
+
+
+def _raw_to_uuid(args):
+    value = args[0]
+    if value is None:
+        return None
+    if not isinstance(value, (bytes, bytearray, memoryview)):
+        raise OracleSqlError(-22849, "Type CHAR is not supported for this function or operator.")
+    digits = bytes(value).hex()
+    if len(digits) != 32 or _uuid_digits(digits) is None:
+        raise OracleSqlError(-62432, "%s is not a valid UUID value." % digits.upper())
+    return "%s-%s-%s-%s-%s" % (digits[:8], digits[8:12], digits[12:16], digits[16:20], digits[20:])
 
 
 def _nullif(args):
@@ -1543,6 +1696,11 @@ _FUNCTIONS = [
     ("NEW_TIME", (3,), _new_time),
     ("MONTHS_BETWEEN", (2,), _months_between),
     ("BAR_CHART", (1, 2, 3, 4, 5), _bar_chart),
+    ("SQLINGPL_DATEDIFF", (3,), _datediff),
+    ("SQLINGPL_DATEADD", (3,), _dateadd),
+    ("IS_UUID", (1,), _is_uuid),
+    ("UUID_TO_RAW", (1,), _uuid_to_raw),
+    ("RAW_TO_UUID", (1,), _raw_to_uuid),
     ("LAST_DAY", (1,), _last_day),
     ("TRUNC", (1, 2), _trunc),
     ("ROUND", (1, 2), _round),
@@ -1661,9 +1819,15 @@ _DUCKDB_UDFS = [
     ("soundex",        "VARCHAR",   _soundex,        False),
     ("months_between", "DOUBLE",    _months_between, False),
     ("bar_chart",      "VARCHAR",   _bar_chart,      True),
+    ("sqlingpl_datediff", "BIGINT", _datediff,       True),
+    ("sqlingpl_dateadd", "TIMESTAMP", _dateadd,      True),
+    ("is_uuid",        "BOOLEAN",   _is_uuid,        True),
+    ("uuid_to_raw",    "BLOB",      _uuid_to_raw,    True),
+    ("raw_to_uuid",    "VARCHAR",   _raw_to_uuid,    True),
+    ("rawtohex",       "VARCHAR",   lambda args: _rawtohex(args[0]), True),
+    ("hextoraw",       "BLOB",      lambda args: _hextoraw(args[0]), True),
     ("regexp_substr",  "VARCHAR",   _regexp_substr,  False),
     ("regexp_like",    "BOOLEAN",   None,            False),   # wrapped below
-    ("sys_guid",       "VARCHAR",   _sys_guid,       False),
     ("next_day",       "TIMESTAMP", _next_day,       False),
     ("round_date",     "TIMESTAMP", _round_date,     False),
     ("trunc_date",     "TIMESTAMP", _trunc_date,     False),
@@ -1720,6 +1884,8 @@ _DUCKDB_UDFS = [
 _DUCKDB_DATE_OVERLOADS = [
     ("trunc", _trunc_date),
     ("round", _round_date),
+    ("ceil", _ceil_date),
+    ("floor", _floor_date),
 ]
 
 
@@ -1851,6 +2017,14 @@ def _create_duckdb_udfs(connection):
             # Keep going so a partial set still installs if only one name
             # conflicts with something the engine already defines.
             continue
+    try:
+        # SYS_GUID(): a variadic registration does not bind a call with no
+        # arguments, so SYS_GUID() failed where bare SYS_GUID worked.  A fresh
+        # value each row (side_effects), not one folded into the plan.
+        connection.create_function("sys_guid", lambda: _sys_guid([]), [], "VARCHAR",
+                                   side_effects=True)
+    except Exception:
+        pass
     return registered
 
 

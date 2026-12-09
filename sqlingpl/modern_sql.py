@@ -504,7 +504,7 @@ _FUNCTION_NAMES = re.compile(
     r"(?i)(?<![\w$#.])(MEDIAN|APPROX_MEDIAN|APPROX_PERCENTILE|APPROX_COUNT_DISTINCT|PERCENTILE_CONT"
     r"|PERCENTILE_DISC|STATS_MODE|BIT_AND_AGG|BIT_OR_AGG|BIT_XOR_AGG|BOOLEAN_AND_AGG|BOOLEAN_OR_AGG"
     r"|SKEWNESS_POP|SKEWNESS_SAMP|KURTOSIS_POP|KURTOSIS_SAMP|ANY_VALUE|STANDARD_HASH|UUID|TO_BOOLEAN"
-    r"|FLOOR|CEIL|TO_UTC_TIMESTAMP_TZ|RAWTOHEX|HEXTORAW|STDDEV|VARIANCE)\s*\(")
+    r"|FLOOR|CEIL|TO_UTC_TIMESTAMP_TZ|RAWTOHEX|HEXTORAW|STDDEV|VARIANCE|DATEDIFF|DATEADD)\s*\(")
 _WITHIN = re.compile(r"(?is)\s*WITHIN\s+GROUP\s*\(\s*ORDER\s+BY\s+")
 _OVER = re.compile(r"(?is)\s*OVER\s*\(")
 _UNITS = {"YYYY": 12, "YEAR": 12, "Y": 12, "SYYYY": 12, "IYYY": 12, "Q": 3, "MM": 1, "MONTH": 1, "MON": 1,
@@ -640,8 +640,9 @@ def _one_function(sql, name, args, inner, close, backend):
         if pg:
             return "uuid_send(gen_random_uuid())", close
         if maria:
-            return "UNHEX(SYS_GUID())", close
-        return None, close
+            return "sqlingpl_sys.uuid_v4_raw()", close
+        # DuckDB: its own UUID() is a UUID, not the RAW(16) Oracle's is
+        return "unhex(replace(CAST(gen_random_uuid() AS VARCHAR), '-', ''))", close
     if name == "TO_BOOLEAN" and len(args) == 1:
         text = "UPPER(TRIM(CAST(%s AS VARCHAR(10))))" % first
         return ("(CASE WHEN %s IS NULL THEN NULL WHEN %s IN ('TRUE','T','YES','Y','ON','1') THEN 1 = 1"
@@ -661,6 +662,19 @@ def _one_function(sql, name, args, inner, close, backend):
         stamp = "TO_CHAR(%s, 'YYYYMMDDHH24MISS')"
         return "(CASE WHEN %s = %s THEN %s ELSE %s END)" % (
             stamp % first, stamp % truncated, truncated, later), close
+    if name in ("DATEDIFF", "DATEADD") and len(args) == 3:
+        # 26ai (23.26.1).  The unit is a bare word (DAY) or a string ('DAY'); a
+        # function of our own name, as MariaDB has a two-argument DATEDIFF
+        unit = args[0].strip()
+        if unit.upper() in ("YEAR", "QUARTER", "MONTH", "WEEK", "DAY", "HOUR", "MINUTE", "SECOND",
+                            "MILLISECOND", "MICROSECOND", "NANOSECOND"):
+            # a bare unit; any other bare word is a name, as Oracle reads it (ORA-00904)
+            unit = "'%s'" % unit.upper()
+        return "sqlingpl_%s(%s, %s, %s)" % (name.lower(), unit, args[1].strip(), args[2].strip()), close
+    if name == "RAWTOHEX" and len(args) == 1 and re.fullmatch(r"(?i)SYS_GUID\s*(?:\(\s*\))?", first):
+        # SYS_GUID's value is held as its hex text (so a VARCHAR2(32) DEFAULT SYS_GUID()
+        # holds what Oracle's does); RAWTOHEX of that text gave 64 digits, not 32
+        return "SYS_GUID()", close
     if name in ("RAWTOHEX", "HEXTORAW") and maria and len(args) == 1:
         return ("HEX(%s)" if name == "RAWTOHEX" else "UNHEX(%s)") % first, close
     if name == "TO_UTC_TIMESTAMP_TZ" and len(args) == 1 and maria:

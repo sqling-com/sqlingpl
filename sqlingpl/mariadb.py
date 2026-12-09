@@ -233,6 +233,13 @@ _CALLS = {
     # BAR_CHART's defaults, and whether a symbol was given (omitted: the
     # block characters; NULL: an error).  A BOOLEAN is a number here, so
     # BAR_CHART(TRUE) takes a number's defaults.
+    # DATEDIFF / DATEADD (modern_sql writes them under our names: MariaDB has
+    # a DATEDIFF of its own) and the 23.9 UUID functions
+    "sqlingpl_datediff": {3: ("sqlingpl_datediff", "")},
+    "sqlingpl_dateadd": {3: ("sqlingpl_dateadd", "")},
+    "is_uuid": {1: ("is_uuid", "")},
+    "uuid_to_raw": {1: ("uuid_to_raw", "")},
+    "raw_to_uuid": {1: ("raw_to_uuid", "")},
     "bar_chart": {1: ("bar_chart", ", 100, 0, 10, NULL, 0"), 2: ("bar_chart", ", 0, 10, NULL, 0"),
                   3: ("bar_chart", ", 10, NULL, 0"), 4: ("bar_chart", ", NULL, 0"),
                   5: ("bar_chart", ", 1")},
@@ -244,7 +251,7 @@ _CALLS = {
 
 _CALL_HEAD = re.compile(
     r"(?<![\w.$#\"`])(" + "|".join(sorted(_CALLS, key=len, reverse=True))
-    + r"|trunc|string_agg)\s*\(", re.IGNORECASE)
+    + r"|trunc|string_agg|ceil|floor)\s*\(", re.IGNORECASE)
 
 _NUMBER_LITERAL = re.compile(r"^\s*[-+]?\d+(\.\d+)?\s*$")
 
@@ -312,6 +319,14 @@ def _rewrite_one_call(name, spelled, inner, args, current_schema="DATABASE()"):
         return _rewrite_trunc(spelled, inner, args)
     if name == "string_agg":
         return _rewrite_string_agg(spelled, inner, args)
+    if name in ("ceil", "floor"):
+        # CEIL / FLOOR of a date (23ai) -- where the argument is plainly one; a
+        # DATE column still reaches MariaDB's own, numeric, CEIL
+        if len(args) == 1 and _is_date_call(args[0]):
+            if name == "floor":
+                return "%s.trunc_date(%s, 'DD')" % (SYSTEM, inner)
+            return "%s.ceil_date(%s)" % (SYSTEM, inner)
+        return "%s(%s)" % (spelled, inner)
     target = _CALLS[name].get(len(args))
     if target is None:
         return "%s(%s)" % (spelled, inner)
@@ -324,6 +339,7 @@ def _rewrite_one_call(name, spelled, inner, args, current_schema="DATABASE()"):
 _DATE_CALL = re.compile(
     r"^\s*(?:SYSDATE(?:\s*\(\s*\))?|SYSTIMESTAMP|CURRENT_DATE"
     r"|CURRENT_TIMESTAMP(?:\s*\(\s*\d*\s*\))?"
+    r"|(?:DATE|TIMESTAMP)\s*'[^']*'\s*$"
     r"|(?:TO_DATE|TO_TIMESTAMP|(?:sqlingpl_sys\.)?(?:LAST_DAY|ADD_MONTHS|next_day))\s*\()",
     re.IGNORECASE)
 
@@ -1553,6 +1569,86 @@ _FUNCTIONS = [
      "  END IF; "
      " END WHILE; "
      " RETURN out_; END"),
+    # DATEDIFF / DATEADD (Oracle 26ai), the rules of sql_functions._datediff /
+    # _dateadd: boundaries crossed, weeks from Sunday; n rounded half away from
+    # zero, a month ending on its last day.  Microseconds since year 0 for the
+    # time units (TO_SECONDS has no fraction).
+    ("sqlingpl_datediff", "unit VARCHAR(20), a DATETIME(6), b DATETIME(6)", "BIGINT", "DETERMINISTIC",
+     "BEGIN DECLARE u VARCHAR(20) DEFAULT UPPER(TRIM(unit)); DECLARE ua BIGINT; DECLARE ub BIGINT; "
+     " IF unit IS NULL OR a IS NULL OR b IS NULL THEN RETURN NULL; END IF; "
+     " IF u NOT IN ('YEAR', 'QUARTER', 'MONTH', 'WEEK', 'DAY', 'HOUR', 'MINUTE', 'SECOND', 'MILLISECOND', 'MICROSECOND', 'NANOSECOND') THEN SIGNAL SQLSTATE '45000' "
+     "  SET MESSAGE_TEXT = 'ORA-03410: The time unit for DATEDIFF/TIMESTAMPDIFF or DATEADD is invalid.'; END IF; "
+     " SET ua = TO_SECONDS(a) * 1000000 + MICROSECOND(a); SET ub = TO_SECONDS(b) * 1000000 + MICROSECOND(b); "
+     " RETURN CASE u "
+     "  WHEN 'YEAR' THEN YEAR(b) - YEAR(a) "
+     "  WHEN 'QUARTER' THEN (YEAR(b) * 4 + QUARTER(b)) - (YEAR(a) * 4 + QUARTER(a)) "
+     "  WHEN 'MONTH' THEN (YEAR(b) * 12 + MONTH(b)) - (YEAR(a) * 12 + MONTH(a)) "
+     "  WHEN 'WEEK' THEN ((TO_DAYS(b) - DAYOFWEEK(b)) - (TO_DAYS(a) - DAYOFWEEK(a))) DIV 7 "
+     "  WHEN 'DAY' THEN TO_DAYS(b) - TO_DAYS(a) "
+     "  WHEN 'HOUR' THEN ub DIV 3600000000 - ua DIV 3600000000 "
+     "  WHEN 'MINUTE' THEN ub DIV 60000000 - ua DIV 60000000 "
+     "  WHEN 'SECOND' THEN ub DIV 1000000 - ua DIV 1000000 "
+     "  WHEN 'MILLISECOND' THEN ub DIV 1000 - ua DIV 1000 "
+     "  WHEN 'MICROSECOND' THEN ub - ua "
+     "  ELSE (ub - ua) * 1000 END; "
+     "END"),
+    ("sqlingpl_dateadd", "unit VARCHAR(20), n DECIMAL(65,30), d DATETIME(6)", "DATETIME(6)", "DETERMINISTIC",
+     "BEGIN DECLARE u VARCHAR(20) DEFAULT UPPER(TRIM(unit)); DECLARE k BIGINT; "
+     " IF unit IS NULL OR n IS NULL OR d IS NULL THEN RETURN NULL; END IF; "
+     " IF u NOT IN ('YEAR', 'QUARTER', 'MONTH', 'WEEK', 'DAY', 'HOUR', 'MINUTE', 'SECOND', 'MILLISECOND', 'MICROSECOND', 'NANOSECOND') THEN SIGNAL SQLSTATE '45000' "
+     "  SET MESSAGE_TEXT = 'ORA-03410: The time unit for DATEDIFF/TIMESTAMPDIFF or DATEADD is invalid.'; END IF; "
+     " SET k = ROUND(n); "
+     " RETURN CASE u "
+     "  WHEN 'YEAR' THEN d + INTERVAL k YEAR "
+     "  WHEN 'QUARTER' THEN d + INTERVAL k QUARTER "
+     "  WHEN 'MONTH' THEN d + INTERVAL k MONTH "
+     "  WHEN 'WEEK' THEN d + INTERVAL k WEEK "
+     "  WHEN 'DAY' THEN d + INTERVAL k DAY "
+     "  WHEN 'HOUR' THEN d + INTERVAL k HOUR "
+     "  WHEN 'MINUTE' THEN d + INTERVAL k MINUTE "
+     "  WHEN 'SECOND' THEN d + INTERVAL k SECOND "
+     "  WHEN 'MILLISECOND' THEN d + INTERVAL k * 1000 MICROSECOND "
+     "  WHEN 'MICROSECOND' THEN d + INTERVAL k MICROSECOND "
+     "  ELSE d + INTERVAL TRUNCATE(k / 1000, 0) MICROSECOND END; "
+     "END"),
+    # IS_UUID / UUID_TO_RAW / RAW_TO_UUID (Oracle 23.9): sql_functions._uuid_digits
+    ("is_uuid", "s VARCHAR(100)", "INT", "DETERMINISTIC",
+     "BEGIN DECLARE h VARCHAR(100); "
+     " IF s IS NULL THEN RETURN NULL; END IF; "
+     " IF NOT (LOWER(s) REGEXP '^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32})$' OR LOWER(s) REGEXP '^[{]([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32})[}]$') THEN RETURN 0; END IF; "
+     " SET h = LOWER(REPLACE(REPLACE(REPLACE(s, '{', ''), '}', ''), '-', '')); "
+     " RETURN h = REPEAT('0', 32) OR h = REPEAT('f', 32) "
+     "  OR (SUBSTRING(h, 13, 1) IN ('4', '5', '7') AND SUBSTRING(h, 17, 1) IN ('8', '9', 'a', 'b')); "
+     "END"),
+    ("uuid_to_raw", "s VARCHAR(100)", "VARBINARY(16)", "DETERMINISTIC",
+     "BEGIN DECLARE msg VARCHAR(200); "
+     " IF s IS NULL THEN RETURN NULL; END IF; "
+     " IF NOT sqlingpl_sys.is_uuid(s) THEN SET msg = CONCAT('ORA-62432: ', s, ' is not a valid UUID value.'); "
+     "  SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = msg; END IF; "
+     " RETURN UNHEX(REPLACE(REPLACE(REPLACE(s, '{', ''), '}', ''), '-', '')); "
+     "END"),
+    ("raw_to_uuid", "r VARBINARY(100)", "VARCHAR(36)", "DETERMINISTIC",
+     "BEGIN DECLARE h VARCHAR(200); DECLARE msg VARCHAR(300); "
+     " IF r IS NULL THEN RETURN NULL; END IF; "
+     " SET h = LOWER(HEX(r)); "
+     " IF LENGTH(r) <> 16 OR NOT sqlingpl_sys.is_uuid(h) THEN "
+     "  SET msg = CONCAT('ORA-62432: ', UPPER(h), ' is not a valid UUID value.'); "
+     "  SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = msg; END IF; "
+     " RETURN CONCAT_WS('-', SUBSTRING(h, 1, 8), SUBSTRING(h, 9, 4), SUBSTRING(h, 13, 4), "
+     "  SUBSTRING(h, 17, 4), SUBSTRING(h, 21, 12)); "
+     "END"),
+    # UUID() (23ai): a version 4 UUID as RAW(16), as Oracle's.  MariaDB's own
+    # UUID() / SYS_GUID() are version 1, which IS_UUID and RAW_TO_UUID refuse;
+    # UUID_v4() is 11.7+ only.  A hash of a version 1 UUID (unique) with the
+    # version and variant digits set.
+    ("uuid_v4_raw", "", "VARBINARY(16)", "NOT DETERMINISTIC",
+     "BEGIN DECLARE h CHAR(32) DEFAULT MD5(CONCAT(UUID(), RAND())); "
+     " RETURN UNHEX(CONCAT(SUBSTRING(h, 1, 12), '4', SUBSTRING(h, 14, 3), "
+     "  ELT(1 + (CONV(SUBSTRING(h, 17, 1), 16, 10) & 3), '8', '9', 'a', 'b'), SUBSTRING(h, 18))); "
+     "END"),
+    # CEIL(date) (23ai): the next midnight unless it is one
+    ("ceil_date", "d DATETIME(6)", "DATETIME", "DETERMINISTIC",
+     "RETURN IF(d = DATE(d), DATE(d), DATE(d) + INTERVAL 1 DAY)"),
     # BAR_CHART (Oracle 26ai): sql_functions._bar_chart is the same rules in
     # Python, checked against Oracle.  The arguments _CALLS fills in give the
     # defaults.  Errors are signalled as their ORA- text (translate_error).

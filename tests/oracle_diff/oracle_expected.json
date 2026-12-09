@@ -7312,6 +7312,516 @@
   ],
   null
  ],
+ "datediff_uuid.ceil_date_midnight": [
+  [
+   "2026-08-19 00:00:00"
+  ],
+  null
+ ],
+ "datediff_uuid.ceil_number": [
+  [
+   "3 -3"
+  ],
+  null
+ ],
+ "datediff_uuid.ceil_timestamp": [
+  [
+   "2026-08-20 00:00:00"
+  ],
+  null
+ ],
+ "datediff_uuid.ceil_timestamp_midnight": [
+  [
+   "2026-08-19 00:00:00"
+  ],
+  null
+ ],
+ "datediff_uuid.dateadd_back_over_month": [
+  [
+   "2026-02-28 10:00:00.500000"
+  ],
+  null
+ ],
+ "datediff_uuid.dateadd_bad_unit": [
+  [],
+  "ORA-03410"
+ ],
+ "datediff_uuid.dateadd_day": [
+  [
+   "2026-08-22 00:00:00"
+  ],
+  null
+ ],
+ "datediff_uuid.dateadd_hour": [
+  [
+   "2026-08-19 05:00:00"
+  ],
+  null
+ ],
+ "datediff_uuid.dateadd_minute_negative": [
+  [
+   "2026-08-18 22:30:00"
+  ],
+  null
+ ],
+ "datediff_uuid.dateadd_month_end": [
+  [
+   "2026-02-28 00:00:00"
+  ],
+  null
+ ],
+ "datediff_uuid.dateadd_month_fraction": [
+  [
+   "2026-03-15 00:00:00"
+  ],
+  null
+ ],
+ "datediff_uuid.dateadd_month_leap": [
+  [
+   "2024-03-29 00:00:00"
+  ],
+  null
+ ],
+ "datediff_uuid.dateadd_month_no_lastday_rule": [
+  [
+   "2026-03-28 00:00:00"
+  ],
+  null
+ ],
+ "datediff_uuid.dateadd_ms_timestamp": [
+  [
+   "2026-08-19 00:00:01.500000"
+  ],
+  null
+ ],
+ "datediff_uuid.dateadd_ns_timestamp": [
+  [
+   "2026-08-19 00:00:00.000007"
+  ],
+  null
+ ],
+ "datediff_uuid.dateadd_null": [
+  [
+   ""
+  ],
+  null
+ ],
+ "datediff_uuid.dateadd_quarter": [
+  [
+   "2027-02-28 00:00:00"
+  ],
+  null
+ ],
+ "datediff_uuid.dateadd_quoted_unit": [
+  [
+   "2026-08-20 00:00:00"
+  ],
+  null
+ ],
+ "datediff_uuid.dateadd_round_down": [
+  [
+   "2026-08-20 00:00:00"
+  ],
+  null
+ ],
+ "datediff_uuid.dateadd_round_negative": [
+  [
+   "2026-08-17 00:00:00"
+  ],
+  null
+ ],
+ "datediff_uuid.dateadd_round_up": [
+  [
+   "2026-08-21 00:00:00"
+  ],
+  null
+ ],
+ "datediff_uuid.dateadd_us_timestamp": [
+  [
+   "2026-08-19 00:00:00.000007"
+  ],
+  null
+ ],
+ "datediff_uuid.dateadd_week": [
+  [
+   "2026-09-02 00:00:00"
+  ],
+  null
+ ],
+ "datediff_uuid.dateadd_year_leap": [
+  [
+   "2025-02-28 00:00:00"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_bad_unit": [
+  [],
+  "ORA-00904"
+ ],
+ "datediff_uuid.datediff_boundary_day": [
+  [
+   "1"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_boundary_hour": [
+  [
+   "1"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_boundary_microsecond": [
+  [
+   "2000000"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_boundary_millisecond": [
+  [
+   "2000"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_boundary_minute": [
+  [
+   "1"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_boundary_month": [
+  [
+   "1"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_boundary_nanosecond": [
+  [
+   "2000000000"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_boundary_quarter": [
+  [
+   "1"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_boundary_second": [
+  [
+   "2"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_boundary_week": [
+  [
+   "0"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_boundary_year": [
+  [
+   "1"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_long_day": [
+  [
+   "902"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_long_hour": [
+  [
+   "21648"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_long_microsecond": [
+  [
+   "77932800000000"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_long_millisecond": [
+  [
+   "77932800000"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_long_minute": [
+  [
+   "1298880"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_long_month": [
+  [
+   "30"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_long_nanosecond": [
+  [
+   "77932800000000000"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_long_quarter": [
+  [
+   "10"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_long_second": [
+  [
+   "77932800"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_long_week": [
+  [
+   "129"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_long_year": [
+  [
+   "2"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_lower_unit": [
+  [
+   "4"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_ms_truncates": [
+  [
+   "444"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_negative_day": [
+  [
+   "-18"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_negative_year": [
+  [
+   "-1"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_null": [
+  [
+   ""
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_quoted_unit": [
+  [
+   "4"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_second_fraction": [
+  [
+   "1"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_week_back": [
+  [
+   "-1"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_week_sat_sun": [
+  [
+   "1"
+  ],
+  null
+ ],
+ "datediff_uuid.datediff_week_sun_mon": [
+  [
+   "0"
+  ],
+  null
+ ],
+ "datediff_uuid.floor_timestamp": [
+  [
+   "2026-08-19 00:00:00"
+  ],
+  null
+ ],
+ "datediff_uuid.is_uuid_braces": [
+  [
+   "Y"
+  ],
+  null
+ ],
+ "datediff_uuid.is_uuid_braces_plain": [
+  [
+   "Y"
+  ],
+  null
+ ],
+ "datediff_uuid.is_uuid_half_hyphens": [
+  [
+   "N"
+  ],
+  null
+ ],
+ "datediff_uuid.is_uuid_hyphens": [
+  [
+   "Y"
+  ],
+  null
+ ],
+ "datediff_uuid.is_uuid_max": [
+  [
+   "Y"
+  ],
+  null
+ ],
+ "datediff_uuid.is_uuid_nil": [
+  [
+   "Y"
+  ],
+  null
+ ],
+ "datediff_uuid.is_uuid_not_hex": [
+  [
+   "N"
+  ],
+  null
+ ],
+ "datediff_uuid.is_uuid_null": [
+  [
+   ""
+  ],
+  null
+ ],
+ "datediff_uuid.is_uuid_one_brace": [
+  [
+   "N"
+  ],
+  null
+ ],
+ "datediff_uuid.is_uuid_plain": [
+  [
+   "Y"
+  ],
+  null
+ ],
+ "datediff_uuid.is_uuid_short": [
+  [
+   "N"
+  ],
+  null
+ ],
+ "datediff_uuid.is_uuid_space": [
+  [
+   "N"
+  ],
+  null
+ ],
+ "datediff_uuid.is_uuid_upper": [
+  [
+   "Y"
+  ],
+  null
+ ],
+ "datediff_uuid.is_uuid_variant_c": [
+  [
+   "N"
+  ],
+  null
+ ],
+ "datediff_uuid.is_uuid_version1": [
+  [
+   "N"
+  ],
+  null
+ ],
+ "datediff_uuid.is_uuid_version7": [
+  [
+   "Y"
+  ],
+  null
+ ],
+ "datediff_uuid.raw_to_uuid": [
+  [
+   "5f0b2a3e-3c9a-4d7e-9b1a-2e6c4d8f9a01"
+  ],
+  null
+ ],
+ "datediff_uuid.raw_to_uuid_null": [
+  [
+   ""
+  ],
+  null
+ ],
+ "datediff_uuid.raw_to_uuid_round_trip": [
+  [
+   "36"
+  ],
+  null
+ ],
+ "datediff_uuid.raw_to_uuid_short": [
+  [],
+  "ORA-62432"
+ ],
+ "datediff_uuid.raw_to_uuid_version1": [
+  [],
+  "ORA-62432"
+ ],
+ "datediff_uuid.rawtohex_sys_guid": [
+  [
+   "32"
+  ],
+  null
+ ],
+ "datediff_uuid.sys_guid_length": [
+  [
+   "32"
+  ],
+  null
+ ],
+ "datediff_uuid.uuid_to_raw_bad": [
+  [],
+  "ORA-62432"
+ ],
+ "datediff_uuid.uuid_to_raw_braces": [
+  [
+   "5F0B2A3E3C9A4D7E9B1A2E6C4D8F9A01"
+  ],
+  null
+ ],
+ "datediff_uuid.uuid_to_raw_hyphens": [
+  [
+   "5F0B2A3E3C9A4D7E9B1A2E6C4D8F9A01"
+  ],
+  null
+ ],
+ "datediff_uuid.uuid_to_raw_nil": [
+  [
+   "00000000000000000000000000000000"
+  ],
+  null
+ ],
+ "datediff_uuid.uuid_to_raw_null": [
+  [
+   ""
+  ],
+  null
+ ],
+ "datediff_uuid.uuid_to_raw_version1": [
+  [],
+  "ORA-62432"
+ ],
  "dates.add_months_end": [
   [
    "2026-02-28"
