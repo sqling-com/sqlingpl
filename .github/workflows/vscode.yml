@@ -13,7 +13,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS on release tags only: GitHub's hosted Macs are often busy, and a
+        # push whose Mac job never got a runner was cancelled after 15 minutes
+        # and reported as a failure.  Every push still runs Linux and Windows.
+        os: ${{ startsWith(github.ref, 'refs/tags/')
+                && fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]')
+                || fromJSON('["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
