@@ -960,10 +960,26 @@ The full set installed on SQLite and DuckDB:
 | Null handling | `NVL`, `NVL2`, `NULLIF`, `NANVL`, `DECODE` |
 | Text | `SUBSTR`, `SUBSTRB`, `INSTR`, `LPAD`, `RPAD`, `LTRIM`, `RTRIM`, `INITCAP`, `TRANSLATE`, `SOUNDEX`, `REVERSE`, `CHR`, `ASCII`, `LENGTHB`, `VSIZE` |
 | Numbers | `MOD`, `REMAINDER`, `POWER`, `SQRT`, `SIGN`, `CEIL`, `FLOOR`, `BITAND`, `WIDTH_BUCKET`, `ORA_HASH`, `GREATEST`, `LEAST` |
-| Dates | `SYSDATE`, `SYSTIMESTAMP`, `CURRENT_DATE`, `CURRENT_TIMESTAMP`, `LOCALTIMESTAMP`, `ADD_MONTHS`, `MONTHS_BETWEEN`, `LAST_DAY`, `NEXT_DAY`, `TRUNC`, `ROUND` |
+| Dates | `SYSDATE`, `SYSTIMESTAMP`, `CURRENT_DATE`, `CURRENT_TIMESTAMP`, `LOCALTIMESTAMP`, `ADD_MONTHS`, `MONTHS_BETWEEN`, `LAST_DAY`, `NEXT_DAY`, `TRUNC`, `ROUND`, `CEIL`, `FLOOR` (every format model) |
 | Patterns | `REGEXP_LIKE`, `REGEXP_REPLACE`, `REGEXP_SUBSTR`, `REGEXP_INSTR`, `REGEXP_COUNT` |
 | Conversion | `TO_CHAR`, `TO_DATE`, `TO_NUMBER`, with Oracle format models |
 | Session | `USER`, `SYS_GUID`, `SYS_CONTEXT('USERENV', …)` |
+| 23ai / 26ai | `BAR_CHART`, `DATEDIFF`, `DATEADD`, `UUID`, `IS_UUID`, `UUID_TO_RAW`, `RAW_TO_UUID`, `TO_BOOLEAN` |
+
+`BAR_CHART` draws a bar of block characters in a query result, as Oracle 26ai
+does:
+
+```sql
+SELECT emp_name, salary, BAR_CHART(salary, 5000, 0, 20) AS chart
+  FROM emp ORDER BY salary DESC;
+```
+
+```
+| KING     | 5000   | ████████████████████ |
+| FORD     | 3000   | ████████████         |
+| JONES    | 2975   | ███████████▉         |
+| SMITH    | 840    | ███▍                 |
+```
 
 **`LISTAGG` and `ROWNUM`** are rewritten rather than installed, being syntax
 rather than functions:
