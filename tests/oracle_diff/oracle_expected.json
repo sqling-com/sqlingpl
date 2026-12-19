@@ -10549,5 +10549,138 @@
    "MIXEDmixed"
   ],
   null
+ ],
+ "wide_numbers.add_months_arithmetic_arg": [
+  [
+   "2027-01-31"
+  ],
+  null
+ ],
+ "wide_numbers.bang_in_string": [
+  [
+   "wow!"
+  ],
+  null
+ ],
+ "wide_numbers.cast_as_number_keeps_decimals": [
+  [
+   "1.23456"
+  ],
+  null
+ ],
+ "wide_numbers.date_plus_literal": [
+  [
+   "2026-02-01"
+  ],
+  null
+ ],
+ "wide_numbers.exponent_literal": [
+  [
+   "0.00002"
+  ],
+  null
+ ],
+ "wide_numbers.factorial_bang": [
+  [],
+  "ORA-00927"
+ ],
+ "wide_numbers.factorial_bang_product": [
+  [],
+  "ORA-00927"
+ ],
+ "wide_numbers.factorial_function": [
+  [],
+  "ORA-00904"
+ ],
+ "wide_numbers.integer_column_product": [
+  [
+   "27000000000000000000"
+  ],
+  null
+ ],
+ "wide_numbers.literal_negative": [
+  [
+   "-2147483657"
+  ],
+  null
+ ],
+ "wide_numbers.literal_product": [
+  [
+   "4294967296"
+  ],
+  null
+ ],
+ "wide_numbers.literal_sum": [
+  [
+   "2147483648"
+  ],
+  null
+ ],
+ "wide_numbers.lpad_arithmetic_arg": [
+  [
+   "****a"
+  ],
+  null
+ ],
+ "wide_numbers.mixed_integer_and_decimal": [
+  [
+   "370350000000"
+  ],
+  null
+ ],
+ "wide_numbers.not_equal_bang": [
+  [
+   "1"
+  ],
+  null
+ ],
+ "wide_numbers.number10_column_product": [
+  [
+   "27000000000000000000"
+  ],
+  null
+ ],
+ "wide_numbers.number_keeps_its_decimals": [
+  [
+   ".0001",
+   "1.23456789"
+  ],
+  null
+ ],
+ "wide_numbers.recursive_factorial_20": [
+  [
+   "2432902008176640000"
+  ],
+  null
+ ],
+ "wide_numbers.recursive_factorial_25": [
+  [
+   "15511210043330985984000000"
+  ],
+  null
+ ],
+ "wide_numbers.recursive_powers_of_ten": [
+  [
+   "10000000000000000000000000"
+  ],
+  null
+ ],
+ "wide_numbers.seconds_in_a_century": [
+  [
+   "3153600000"
+  ],
+  null
+ ],
+ "wide_numbers.substr_arithmetic_arg": [
+  [
+   "de"
+  ],
+  null
+ ],
+ "wide_numbers.sum_of_a_product": [
+  [
+   "25000000000000000"
+  ],
+  null
  ]
 }

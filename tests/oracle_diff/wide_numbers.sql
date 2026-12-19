@@ -1,0 +1,45 @@
+-- Whole-number columns in arithmetic: INTEGER and NUMBER(p) are native integers on
+-- Postgres and DuckDB, and a product of them overflowed (2026-12-19).
+
+--- integer_column_product
+CREATE TABLE wn (a NUMBER, b INTEGER, c NUMBER(10), d NUMBER(5,2));
+INSERT INTO wn VALUES (3000000, 3000000, 3000000, 123.45);
+BEGIN
+  FOR r IN (SELECT b * b * b AS v FROM wn) LOOP DBMS_OUTPUT.PUT_LINE(r.v); END LOOP;
+END;
+/
+--- number10_column_product
+CREATE TABLE wn (a NUMBER, b INTEGER, c NUMBER(10), d NUMBER(5,2));
+INSERT INTO wn VALUES (3000000, 3000000, 3000000, 123.45);
+BEGIN
+  FOR r IN (SELECT c * c * c AS v FROM wn) LOOP DBMS_OUTPUT.PUT_LINE(r.v); END LOOP;
+END;
+/
+--- sum_of_a_product
+CREATE TABLE wn (a NUMBER, b INTEGER, c NUMBER(10), d NUMBER(5,2));
+INSERT INTO wn VALUES (3000000, 3000000, 3000000, 123.45);
+INSERT INTO wn VALUES (4000000, 4000000, 4000000, 1.5);
+BEGIN
+  FOR r IN (SELECT SUM(b * c * 1000) AS v FROM wn) LOOP DBMS_OUTPUT.PUT_LINE(r.v); END LOOP;
+END;
+/
+--- number_keeps_its_decimals
+CREATE TABLE wn (a NUMBER);
+INSERT INTO wn VALUES (1.23456789);
+INSERT INTO wn VALUES (0.0001);
+BEGIN
+  FOR r IN (SELECT a FROM wn ORDER BY a) LOOP DBMS_OUTPUT.PUT_LINE(r.a); END LOOP;
+END;
+/
+--- cast_as_number_keeps_decimals
+BEGIN
+  FOR r IN (SELECT CAST(1.23456 AS NUMBER) AS v FROM dual) LOOP DBMS_OUTPUT.PUT_LINE(r.v); END LOOP;
+END;
+/
+--- mixed_integer_and_decimal
+CREATE TABLE wn (b INTEGER, d NUMBER(5,2));
+INSERT INTO wn VALUES (3000000, 123.45);
+BEGIN
+  FOR r IN (SELECT b * d * 1000 AS v FROM wn) LOOP DBMS_OUTPUT.PUT_LINE(r.v); END LOOP;
+END;
+/

@@ -170,11 +170,11 @@ def test_two_sys_connect_by_paths_in_same_query(interp):
     """)
     smith = next(r for r in rows if r[0] == "Smith")
     assert smith[1] == "/King/Jones/Scott/Smith"
-    # DuckDB prints NUMERIC with trailing zeroes (".000"); Oracle
-    # and the other engines produce ".1.4.5.6".  Compare after
-    # normalising the DuckDB form so the shape -- separator + path
-    # of ids -- is what's asserted.
-    normalised = re.sub(r"\.000(?=\.|$)", "", smith[2])
+    # DuckDB writes a number as text in its own way -- ".0" for a NUMBER,
+    # which it holds as a DOUBLE ("1.000" when it was a DECIMAL); Oracle and
+    # the other engines produce ".1.4.5.6".  Compare after normalising the
+    # DuckDB form so the shape -- separator + path of ids -- is what's asserted.
+    normalised = re.sub(r"\.0+(?=\.|$)", "", smith[2])
     assert normalised == ".1.4.5.6"
 
 

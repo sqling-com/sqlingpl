@@ -38,15 +38,18 @@ COMMON = dict(DELIBERATE_NUMBERS, **{
     "sql.sys_connect_path": "CONNECT BY over an inline view is not rewritten",
     "sql.decode_group": "a CONNECT BY row generator grouped by DECODE",
     "date_functions.arith_date_minus_date": "deliberate: -0.000012, not Oracle's -.000012",
+    "wide_numbers.number_keeps_its_decimals": "deliberate: 0.0001, not Oracle's .0001",
     "date_functions.inline_view_plus_one": "date arithmetic on an inline view's derived column: not known to be a date",
     "date_functions.inline_view_minus_date": "date arithmetic on an inline view's derived column: not known to be a date",
 })
 KNOWN = {
     "sqlite": dict(COMMON, **{
         "dml.varchar_overflow_insert": "deliberate: SQLite does not enforce column sizes -- a feature",
+        "wide_numbers.recursive_factorial_25": "SQLite's integers stop at 9.2e18; past that it is a double",
         "dml.number_precision_insert": "deliberate: nor NUMBER(p,s) precision and scale",
     }),
     "postgres": dict(COMMON, **{
+        "wide_numbers.factorial_function": "Postgres has a FACTORIAL of its own; Oracle has none (ORA-00904)",
         "dml.varchar_overflow_insert": "VARCHAR2(n) is not given its length on Postgres",
         "dml.number_precision_insert": "NUMBER(p,s) is not given its precision and scale on Postgres",
     }),

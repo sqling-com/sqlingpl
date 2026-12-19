@@ -1254,6 +1254,22 @@ def rewrite_to_date_to_timestamp(sql):
                                  (_TO_TIMESTAMP_CALL, _to_timestamp_replacement)])
 
 
+_BANG = re.compile(r"!(?!=)")
+
+
+def _refuse_factorial_operator(sql):
+    """Oracle's only ! is the one in != : SELECT 3! FROM dual is ORA-00927.
+    DuckDB reads n! as a factorial, and how a * b! binds changed between its
+    versions (1.5 and 2.0), so passing it through gave each DuckDB its own
+    answer where Oracle has an error.  Strings, comments and quoted names may
+    hold a ! of their own."""
+    if "!" not in sql:
+        return
+    code = re.sub(r'"[^"]*"', lambda m: " " * len(m.group(0)), _strip_sql_noise(sql))
+    if _BANG.search(code):
+        raise errors.PlsqlError(-927, "missing equal sign")
+
+
 _TO_CHAR_CALL = re.compile(r"(?<![\w.])TO_CHAR\s*\(", re.IGNORECASE)
 # Oracle date elements Postgres's to_char does not have (or spells otherwise).
 _PG_MISSING_DATE_ELEMENTS = re.compile(
@@ -5534,6 +5550,7 @@ class SqlEngine:
 
         Returns ``(rewritten_sql, params)``.
         """
+        _refuse_factorial_operator(sql)
         # An object column named the Oracle way (p.home.city) -- first, while the
         # alias is still there: the DML forms below take UPDATE p SET p.x's alias off.
         sql = self.rewrite_object_references(sql)
@@ -5950,6 +5967,8 @@ class SqlEngine:
         if self.adapter.needs_explicit_recursive_with:
             rewritten = _ensure_recursive_with(rewritten)
         prepared = self.rewrite_date_arithmetic(rewritten)
+        if self.adapter.name in ("postgres", "pglite", "duckdb", "mariadb"):
+            prepared = self.rewrite_wide_arithmetic(prepared)
         if self.adapter.name == "sqlite":
             prepared = rewrite_oracle_null_ordering(prepared)
         elif self.adapter.name == "mariadb":
@@ -5958,6 +5977,134 @@ class SqlEngine:
             self._prepared_from.clear()
         self._prepared_from[prepared] = sql
         return prepared, params
+
+    # ------------------------------------------------------------------
+    # Whole-number arithmetic as wide as Oracle's NUMBER
+    # ------------------------------------------------------------------
+
+    # Oracle computes in NUMBER, 38 digits: 1024*1024*1024*4, 20!, a product of
+    # two INTEGER columns are all exact.  Postgres and DuckDB type a whole-number
+    # literal as a 32-bit integer and an INTEGER / NUMBER(p) column as a native
+    # integer, and raise "integer out of range" when a product outgrows it.
+    _INTEGER_DECLARED = re.compile(
+        r"^(?:INT|INTEGER|SMALLINT|PLS_INTEGER|BINARY_INTEGER|SIMPLE_INTEGER|BIGINT"
+        r"|NUMBER\s*\(\s*(?:[1-9]|1[0-8])\s*(?:,\s*0\s*)?\))$", re.IGNORECASE)
+    _WIDE_LITERAL = re.compile(r"(?<![\w.$#:?])\d+(?![\w.])")
+    # Inside a call's arguments only where the function takes any number:
+    # SUBSTR(s, n + 1) on Postgres has no NUMERIC form, nor ADD_MONTHS(d, n * 12).
+    _WIDE_SAFE_CALLS = {"SUM", "AVG", "MIN", "MAX", "ROUND", "TRUNC", "ABS", "CEIL", "FLOOR", "MOD",
+                        "REMAINDER", "POWER", "SIGN", "SQRT", "EXP", "LN", "LOG", "NVL", "NVL2",
+                        "COALESCE", "DECODE", "GREATEST", "LEAST", "NULLIF", "TO_CHAR", "CAST",
+                        "MEDIAN", "STDDEV", "VARIANCE"}
+    _WIDE_GROUPING_WORDS = {"IN", "VALUES", "AS", "OVER", "AND", "OR", "NOT", "THEN", "ELSE", "WHEN",
+                            "WHERE", "SELECT", "ON", "EXISTS", "ANY", "ALL", "SOME", "FROM", "JOIN",
+                            "CASE", "BY", "HAVING", "IS", "LIKE", "BETWEEN", "RETURNING", "USING",
+                            "SET", "INTO", "UNION", "RETURN"}
+    _WIDE_IDENT = re.compile(r'(?<![\w.$#])((?:[A-Za-z_][\w$#]*\s*\.\s*)?[A-Za-z_][\w$#]*)(?![\w$#(])')
+
+    # where a select list ends without a FROM: SELECT 1 UNION ALL ... (CONNECT BY's recursive WITH)
+    _SELECT_ITEM_END = re.compile(r"(?:FROM|UNION|INTERSECT|MINUS|EXCEPT|INTO|WHERE|GROUP|ORDER|HAVING"
+                                  r"|FETCH|LIMIT|OFFSET|WINDOW)\b", re.IGNORECASE)
+
+    def rewrite_wide_arithmetic(self, sql):
+        """A whole-number literal, or an INTEGER / NUMBER(p) column, that is an
+        operand of + - * -- and a select item that is a lone whole number, so a
+        recursive WITH's anchor row is as wide as the rows built on it -- cast
+        to NUMERIC (Postgres) or HUGEINT (DuckDB, 38 digits).  Storage is left
+        alone: an identity column has to stay an integer, and a database made
+        before this keeps its types."""
+        if not re.search(r"\d|\*", sql):
+            return sql
+        # MariaDB: its widest exact number; a recursive WITH takes its columns'
+        # types from the anchor row, so 20! was ORA-01438 there as well
+        wide = {"duckdb": "HUGEINT", "mariadb": "DECIMAL(65,0)"}.get(self.adapter.name, "NUMERIC")
+        code = re.sub(r'"[^"]*"', lambda m: " " * len(m.group(0)), _strip_sql_noise(sql))
+        edits = []
+
+        def neighbours(start, end):
+            before = code[:start].rstrip()
+            after = code[end:].lstrip()
+            return before[-1:] if before else "", after[:1], before
+
+        for m in self._WIDE_LITERAL.finditer(code):
+            prev, nxt, before = neighbours(m.start(), m.end())
+            if prev in "+-" and re.search(r"\d[eE]\s*[+-]$", before):
+                continue                                      # 1e-5
+            if prev in ("*", "+", "-") and prev or nxt in ("*", "+", "-") and nxt:
+                if re.search(r"\b(?:INTERVAL|LIMIT|OFFSET|FETCH|FIRST|NEXT)\s*$", before, re.IGNORECASE):
+                    continue
+                edits.append((m.start(), m.end()))
+        # select items that are a lone whole number: SELECT 1, 1 FROM dual
+        # Only in a recursive WITH, whose anchor sets the columns' types: a
+        # cast in a plain UNION ALL made DuckDB run its branches in parallel,
+        # and JSON_OBJECTAGG over them came out in either order.
+        selects = re.finditer(r"\bSELECT\s+(?:ALL\s+|DISTINCT\s+)?", code, re.IGNORECASE) \
+            if re.search(r"\bWITH\s+RECURSIVE\b", code, re.IGNORECASE) else ()
+        for m in selects:
+            # only a select list a clause word ends (FROM, UNION ...): a bare
+            # SELECT 3 -- how an expression is translated alone -- cannot overflow
+            depth, i, item_start, lone_items = 0, m.end(), m.end(), []
+            while i <= len(code):
+                ch = code[i] if i < len(code) else ","
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    if depth == 0:
+                        break
+                    depth -= 1
+                if depth == 0 and (ch == "," or i == len(code)
+                                   or code[i - 1:i].isspace() and self._SELECT_ITEM_END.match(code, i)):
+                    item = code[item_start:i]
+                    lone = re.fullmatch(r"\s*(\d+)(\s+(?:AS\s+)?[A-Za-z_][\w$#]*)?\s*", item, re.IGNORECASE)
+                    if lone:
+                        s = item_start + item.index(lone.group(1))
+                        lone_items.append((s, s + len(lone.group(1))))
+                    if ch != ",":
+                        if i < len(code) and self._SELECT_ITEM_END.match(code, i):
+                            edits.extend(lone_items)
+                        break
+                    item_start = i + 1
+                i += 1
+        # INTEGER / NUMBER(p) columns as operands
+        types = None
+        for m in self._WIDE_IDENT.finditer(code):
+            prev, nxt, before = neighbours(m.start(), m.end())
+            if not (prev == "*" or nxt == "*" or prev in ("+", "-") and prev or nxt in ("+", "-") and nxt):
+                continue
+            if types is None:
+                types = self._column_types_in_scope(sql)
+            name = re.sub(r"\s+", "", m.group(1)).split(".")[-1].upper()
+            declared = (types.get(name) or "").strip()
+            if declared and self._INTEGER_DECLARED.match(declared):
+                edits.append((m.start(), m.end()))
+        def in_number_context(position):
+            depth = 0
+            for k in range(position - 1, -1, -1):
+                ch = code[k]
+                if ch == ")":
+                    depth += 1
+                elif ch == "(":
+                    if depth:
+                        depth -= 1
+                        continue
+                    word = re.search(r"([A-Za-z_][\w$#.]*)\s*$", code[:k])
+                    if word is None:
+                        return True                        # a bracket of its own
+                    name = word.group(1).split(".")[-1].upper()
+                    return name in self._WIDE_SAFE_CALLS or name in self._WIDE_GROUPING_WORDS
+            return True
+        edits = [e for e in edits if in_number_context(e[0])]
+        if not edits:
+            return sql
+        out, at = [], 0
+        for start, end in sorted(set(edits)):
+            if start < at:
+                continue
+            out.append(sql[at:start])
+            out.append("CAST(%s AS %s)" % (sql[start:end], wide))
+            at = end
+        out.append(sql[at:])
+        return "".join(out)
 
     # ------------------------------------------------------------------
     # Oracle date arithmetic
@@ -6352,6 +6499,8 @@ class SqlEngine:
 
     # Oracle column types written with a size, which a DuckDB type alias cannot
     # express.  Rewritten in DDL text only.
+    _BARE_NUMBER = re.compile(r"\bNUMBER\b(?!\s*\()", re.IGNORECASE)
+    _FLOAT_PRECISION = re.compile(r"\bFLOAT\s*\(\s*\d+\s*\)", re.IGNORECASE)
     _ORACLE_SIZED_TYPES = [
         # VARCHAR2(n[ CHAR|BYTE]) -> VARCHAR(n).  Keeping the length is
         # information the audit, the dictionary (USER_TAB_COLUMNS.
@@ -8849,6 +8998,12 @@ class SqlEngine:
         if not self.adapter.needs_oracle_type_rewrite:
             return sql
         ddl = bool(re.match(r"\s*(?:CREATE|ALTER)\b", sql, re.IGNORECASE))
+        if self.adapter.name == "duckdb":
+            # bare NUMBER / FLOAT(p) as DOUBLE, not DuckDB's DECIMAL(18,3) -- in a
+            # CAST as much as a column (see rewrite_ddl_types)
+            substitute = _sub_types if ddl else _sub_outside_quotes
+            sql = substitute(self._BARE_NUMBER, "DOUBLE", sql)
+            sql = substitute(self._FLOAT_PRECISION, "DOUBLE", sql)
         for pattern, replacement in self._ORACLE_SIZED_TYPES:
             replacement = _decimal_replacement if replacement is None else replacement
             if ddl:
@@ -8920,6 +9075,13 @@ class SqlEngine:
         sql = self._rewrite_timestamp_tz(sql)
         if not self.adapter.needs_oracle_type_rewrite:
             return sql
+        if self.adapter.name == "duckdb":
+            # Bare NUMBER and FLOAT(p): DuckDB's bare DECIMAL is DECIMAL(18,3),
+            # which kept three decimals (1.23456789 was 1.235, 0.0001 was 0)
+            # and overflowed past 15 integer digits.  DOUBLE, as SQLite holds a
+            # NUMBER that is not whole: 15 significant digits, any magnitude.
+            sql = _sub_types(self._BARE_NUMBER, "DOUBLE", sql)
+            sql = _sub_types(self._FLOAT_PRECISION, "DOUBLE", sql)
         for pattern, replacement in self._ORACLE_SIZED_TYPES:
             sql = _sub_types(
                 pattern,
@@ -11103,6 +11265,11 @@ class SqlEngine:
         if "invalid number" in lowered or "invalid input syntax for type numeric" in lowered:
             # Postgres: our to_number(text) raises SQLSTATE 22018 'invalid number'.
             return errors.PlsqlError(-1722, text.split("\n")[0])
+        unknown = re.search(r"no such function: (\w+)", lowered)
+        if unknown:
+            # SQLite: a function nobody defined is an invalid identifier, as in Oracle
+            return errors.PlsqlError(-904, '"%s": invalid identifier (%s)'
+                                     % (unknown.group(1).upper(), text.split("\n")[0]))
         if re.search(r"function \S+\(.*\) does not exist", lowered):
             # Postgres: an unknown function is an invalid identifier, not a missing table.
             return errors.PlsqlError(-904, "invalid identifier (%s)" % text.split("\n")[0])

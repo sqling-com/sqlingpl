@@ -1,0 +1,20 @@
+# Whole-number arithmetic as wide as Oracle's NUMBER: Postgres and DuckDB typed a
+# literal as a 32-bit integer and raised "integer out of range" (2026-12-19).
+# The ! that DuckDB reads as a factorial is ORA-00927 in Oracle.
+literal_product | SELECT 1024*1024*1024*4 FROM dual
+seconds_in_a_century | SELECT 60*60*24*365*100 FROM dual
+literal_sum | SELECT 2147483647 + 1 FROM dual
+literal_negative | SELECT -2147483647 - 10 FROM dual
+recursive_factorial_20 | WITH f (n, v) AS (SELECT 1, 1 FROM dual UNION ALL SELECT n + 1, v * (n + 1) FROM f WHERE n < 20) SELECT MAX(v) FROM f
+recursive_factorial_25 | WITH f (n, v) AS (SELECT 1, 1 FROM dual UNION ALL SELECT n + 1, v * (n + 1) FROM f WHERE n < 25) SELECT MAX(v) FROM f
+recursive_powers_of_ten | WITH p (n, v) AS (SELECT 1, 10 FROM dual UNION ALL SELECT n + 1, v * 10 FROM p WHERE n < 25) SELECT MAX(v) FROM p
+substr_arithmetic_arg | SELECT SUBSTR('abcdef', INSTR('abcdef', 'c') + 1, 2) FROM dual
+lpad_arithmetic_arg | SELECT LPAD('a', 2 + 3, '*') FROM dual
+add_months_arithmetic_arg | SELECT TO_CHAR(ADD_MONTHS(DATE '2026-01-31', 2 * 6), 'YYYY-MM-DD') FROM dual
+date_plus_literal | SELECT TO_CHAR(DATE '2026-01-31' + 1, 'YYYY-MM-DD') FROM dual
+exponent_literal | SELECT 1e-5 * 2 FROM dual
+not_equal_bang | SELECT COUNT(*) FROM dual WHERE 1 != 2
+bang_in_string | SELECT 'wow!' FROM dual
+factorial_bang | SELECT 3! FROM dual
+factorial_bang_product | SELECT 2 * 3! FROM dual
+factorial_function | SELECT FACTORIAL(5) FROM dual
