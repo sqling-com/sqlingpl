@@ -1867,7 +1867,7 @@ runs in full against each. Three places where the engine shows through:
 | | SQLite | DuckDB |
 |---|---|---|
 | `SAVEPOINT` / `ROLLBACK TO` | yes | **not implemented by DuckDB** — reported as `ORA-01086` |
-| Constraint violation inside a transaction | rolls back the statement, as Oracle does | rolls back the **whole transaction**; sqlingpl reports this rather than letting later statements fail oddly |
+| A statement that fails inside a transaction (a constraint, an overflow, a bad conversion) | rolls back the statement, as Oracle does | rolls back the **whole transaction**, its uncommitted changes with it; sqlingpl rolls back at once and says so in the error, so the next statement runs normally |
 | Oracle function set | always available | needs `numpy` for the format-model functions (`TO_CHAR`, `TO_DATE`, `DECODE`, `INSTR`, …); the rest are SQL macros and always work |
 | Querying a file as a table | no | **yes** — `SELECT * FROM 'sales.csv'`, and Parquet, JSON and globs besides |
 | `ROWID` as row identity | **durable** — survives deletes and reconnects | **positional** — renumbered when a delete's gap is compacted |

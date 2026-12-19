@@ -10487,7 +10487,13 @@ class SqlEngine:
                     self._tx_already_recovered = True
                 except Exception:
                     pass
+            lost_work = self._recover_aborted_transaction()
             condition = self.translate_error(exc, sql)
+            if lost_work and isinstance(condition, errors.PlsqlError):
+                condition.message += (" (%s has no statement-level rollback: the transaction "
+                                      "was rolled back, and its uncommitted changes with it)"
+                                      % self.adapter.label)
+                condition.args = (condition.sqlerrm,)
             schema = getattr(condition, "missing_schema", None)
             if schema and self.autoschema and self.create_schema(schema):
                 # The statement named a schema that did not exist yet.  It
@@ -11135,6 +11141,26 @@ class SqlEngine:
         if word in self._DML_WORDS and not self._in_transaction:
             self._raw(self.adapter.begin_transaction_sql)
             self._in_transaction = True
+
+    def _recover_aborted_transaction(self):
+        """After a failed statement on an engine with no savepoints (DuckDB):
+        if the failure aborted the transaction, roll it back now.  DuckDB
+        stays aborted until ROLLBACK -- an overflow, a cast error, anything
+        at run time -- and the statement after it failed with "transaction
+        is aborted" however innocent it was.  Oracle keeps the transaction's
+        earlier work; DuckDB cannot, so the caller says it was lost.  A
+        failure DuckDB did not abort for (one caught before anything ran)
+        leaves the transaction as it was.  True when work was rolled back."""
+        if not (self._in_transaction and not self.adapter.supports_savepoints
+                and self.adapter.aborts_transaction_on_constraint):
+            return False
+        try:
+            self.connection.execute("SELECT 1")
+            return False
+        except Exception:
+            self._clear_aborted_transaction()
+            self._tx_already_recovered = True      # nothing left to roll back
+            return True
 
     def _clear_aborted_transaction(self):
         """Return the connection to a usable state after DuckDB aborts."""
