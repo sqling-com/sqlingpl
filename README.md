@@ -132,8 +132,12 @@ An in-memory session says so plainly — `Database: in-memory (nothing is saved
 on exit)` — and on DuckDB without numpy the banner adds a `Note:` line
 explaining that the Oracle function set is unavailable.
 
-`SHOW CONNECTION` prints the same thing at any time, and `CONNECT <path>
-[engine]` switches database and reports where it landed. Script and `-c` runs
+`SHOW CONNECTION` prints the same thing at any time, and `CONNECT <database>
+[engine]` switches database -- and engine, if one is named (`sqlite`, `duckdb`,
+`postgres`, `mariadb`) or the database is a `postgresql://` or `mariadb://` URL
+-- and reports where it landed: `CONNECT :memory: duckdb` moves an in-memory
+SQLite session to an in-memory DuckDB one. A CONNECT that fails leaves the
+session where it was. Script and `-c` runs
 print **no** banner, so their output stays parseable.
 
 ## Translating to another backend

@@ -4966,6 +4966,7 @@ class SqlEngine:
         # gives the schema-to-file register somewhere to live that does not
         # belong to any one schema.
         self.system_database = system or default_system_database(database)
+        self._system_given = system is not None   # else it follows a CONNECT
         self.system = ""            # qualifier for the system tables
         self.connection = None
         self.cursor = None
@@ -5238,17 +5239,36 @@ class SqlEngine:
                        "using a connection supplied by the host application")
         self.close()
         self._owns_connection = True
-        previous_database, previous_engine = self.database, self.engine
+        previous = (self.database, self.engine, self.adapter, self.system_database)
         self.database = database
-        if engine:
+        if engine and engine.lower() != self.engine:
+            # Another engine: its adapter, and none of the state that
+            # belonged to the last one.  The adapter used to stay the one
+            # the session started with, so CONNECT x duckdb opened SQLite.
             self.engine = engine.lower()
+            self.adapter = _adapters.for_name(self.engine)
+            self._duckdb_identity_cols = {}
+            self._create_pending = {}
+            self._always_columns = {}
+            self._invisible = None
+            self.temp_views = {}
+        if not self._system_given:
+            # the system tables travel with the database they describe
+            self.system_database = default_system_database(database)
         try:
             self._open()
-        except errors.PlsqlError:
-            raise
         except Exception as exc:
-            self.database, self.engine = previous_database, previous_engine
-            raise self.translate_error(exc, "CONNECT %s" % database) from exc
+            # the error names the database that failed, so it is made first
+            condition = exc if isinstance(exc, errors.PlsqlError) \
+                else self.translate_error(exc, "CONNECT %s" % database)
+            self.database, self.engine, self.adapter, self.system_database = previous
+            try:
+                self._open()            # back where it was, rather than nowhere
+            except Exception:
+                pass
+            if condition is exc:
+                raise
+            raise condition from exc
 
     # ------------------------------------------------------------------
     # Schema introspection

@@ -4737,6 +4737,10 @@ class Interpreter:
             return True
         if raw == "/":
             return True
+        if "://" in raw.split()[0]:
+            # postgresql://user@host/db, mariadb://... -- a URL, whatever
+            # @ and / it holds, is a database to open
+            return False
         if "AS SYSDBA" in upper or "AS SYSOPER" in upper:
             return True
         if "@" in raw:
@@ -4884,8 +4888,17 @@ class Interpreter:
                                 "one engine per session.")
                 return
             target = item.args[0] if item.args else ":memory:"
-            engine = "duckdb" if len(item.args) > 1 and args[1] == "DUCKDB" \
-                else self.engine.engine
+            # CONNECT target [engine]: an engine named, or the one a URL names
+            # (postgresql://, mariadb://), or else the session's own.
+            scheme = target.split("://", 1)[0].lower() if "://" in target else ""
+            if len(args) > 1 and args[1] in ("SQLITE", "DUCKDB", "POSTGRES", "MARIADB"):
+                engine = args[1].lower()
+            elif scheme in ("postgresql", "postgres"):
+                engine = "postgres"
+            elif scheme == "mariadb":
+                engine = "mariadb"
+            else:
+                engine = self.engine.engine
             self.engine.reconnect(target, engine)
             # An attachment belongs to the connection that made it, so the
             # session's schemas have to be put back on the new one.
