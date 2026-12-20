@@ -33,6 +33,8 @@ def rewrite(sql, backend, columns_of):
         sql = rewrite_values_table(sql)
     if any(w in upper for w in ("INTERSECT", "MINUS", "EXCEPT")):
         sql = rewrite_set_operators(sql, backend, columns_of)
+    if backend == "duckdb" and "UNION" in upper:
+        sql = rewrite_union_order(sql)
     if "FETCH" in upper and ("TIES" in upper or "PERCENT" in upper):
         sql = rewrite_fetch(sql, backend, columns_of)
     if upper.lstrip().startswith("DELETE"):
@@ -238,6 +240,81 @@ def _set_operators(sql, backend, columns_of):
             ", ".join(_quote(c) for c in left), numbered(text, left, "sqlingpl_l"), keyword,
             numbered(branch, right, "sqlingpl_r"))
     return (text + " " + tail).strip()
+
+
+# -- UNION ALL in branch order (DuckDB) --------------------------------------------
+
+_UNION_ALL = r"UNION\s+ALL"
+_FROM_WORD = re.compile(r"(?i)\bFROM\b")
+_CTE_HEAD = re.compile(r'(?is)("?[A-Za-z_][\w$#]*"?)\s*(?:\([^()]*\))?\s+AS\s*$')
+
+
+def rewrite_union_order(sql):
+    """A bracketed UNION ALL read in branch order, as Oracle reads it.  DuckDB runs
+    a UNION ALL's branches in parallel, so an aggregate over one -- JSON_OBJECTAGG,
+    JSON_ARRAYAGG, LISTAGG with no ORDER BY -- took its rows in any order, and the
+    same query gave {"a":1,"b":2} one run and {"b":2,"a":1} the next.  Each branch
+    is numbered and the union sorted on the number; the number is dropped again.
+    A recursive WITH's body is left alone: its own name inside it cannot be put in
+    a subquery."""
+    if not re.search(r"(?i)\b%s\b" % _UNION_ALL, _strip_sql_noise(sql)):
+        return sql
+    scrubbed = _strip_sql_noise(sql)
+    out, position, depth, opened = [], 0, 0, None
+    for index, char in enumerate(scrubbed):
+        if char == "(":
+            if depth == 0:
+                opened = index
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0 and opened is not None:
+                inner = sql[opened + 1:index]
+                if not re.search(r"(?i)\b%s\b" % _UNION_ALL, _strip_sql_noise(inner)):
+                    continue
+                head = _CTE_HEAD.search(scrubbed[:opened])
+                recursive = head and re.search(r'(?i)(?<![\w$#."])%s(?![\w$#])'
+                                               % re.escape(head.group(1).strip('"')),
+                                               _strip_sql_noise(inner))
+                out.append(sql[position:opened + 1])
+                inner = rewrite_union_order(inner)
+                out.append(inner if recursive else _union_in_branch_order(inner))
+                position = index
+    out.append(sql[position:])
+    return "".join(out)
+
+
+def _union_in_branch_order(text):
+    parsed = _branches(text)
+    if parsed is None:
+        return text
+    branches, operators, tail = parsed
+    if any(op != "UNION ALL" for op in operators) or re.search(r"(?i)\bORDER\s+BY\b", tail):
+        return text                          # a UNION that removes duplicates, or an order given
+    numbered = []
+    for number, branch in enumerate(branches, 1):
+        item = _with_branch_number(branch, number)
+        if item is None:
+            return text
+        numbered.append(item)
+    return ("SELECT * EXCLUDE (sqlingpl_branch) FROM (%s) sqlingpl_u ORDER BY sqlingpl_branch %s"
+            % (" UNION ALL ".join(numbered), tail)).strip()
+
+
+def _with_branch_number(branch, number):
+    """``branch`` with ``number AS sqlingpl_branch`` as its last column, or None."""
+    branch = branch.strip()
+    if branch.startswith("(") and branch.endswith(")"):
+        inner, close = _balanced(branch, 0)
+        if inner is not None and close == len(branch):
+            done = _with_branch_number(inner, number)
+            return None if done is None else "(%s)" % done
+        return None
+    if not re.match(r"(?i)SELECT\b", branch):
+        return None
+    froms = list(_find_top_level(_FROM_WORD, branch))
+    at = froms[0][0] if froms else len(branch)
+    return "%s, %d AS sqlingpl_branch %s" % (branch[:at].rstrip(), number, branch[at:])
 
 
 def _join(branches, operators, tail):
