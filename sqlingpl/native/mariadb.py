@@ -78,6 +78,11 @@ _SQL_LITERAL = re.compile(r"'(?:[^']|'')*'")
 
 
 class MariaDbBackend:
+    # MariaDB refuses a stored function that calls itself (error 1424); its
+    # procedures may, as deep as max_sp_recursion_depth.  translate.Translator
+    # writes such a function through recursive_function.
+    self_calls_via_procedure = True
+
     name = "mariadb"
     ROWCOUNT = "SQL%ROWCOUNT"
     # Translated here: standalone functions, package functions (as a MariaDB
@@ -636,6 +641,45 @@ class MariaDbBackend:
         lines.extend(handlers)
         lines.append("END;")
         return _rename_labels("\n".join(lines))
+
+
+    def recursive_function(self, name, proc, params, returns, declarations, temps, body,
+                           handlers, records, uses_rowcount, cursors=()):
+        """A function that calls itself, as two statements: the body as a
+        procedure ``name$rec`` with an OUT result (which may recurse), and a
+        function ``name`` that calls it -- turning recursion on for the call,
+        so any client's SQL can use it -- and returns the result."""
+        # an unsized VARCHAR2 result held in a variable: as long as one may be
+        # in utf8mb4 (16383 characters; VARCHAR2(32767) is refused)
+        local = returns if "(" in returns or returns.upper() not in ("VARCHAR2", "NVARCHAR2", "VARCHAR") \
+            else "VARCHAR2(16383)"
+        signature = ", ".join("%s %s" % (p, t) for p, t, _ in params)
+        procedure = self.function(proc, list(params) + [("sqlingpl_result OUT", returns, None)], returns,
+                                  list(declarations) + ["%s %s;" % (v, local) for v in temps],
+                                  body, handlers, records, uses_rowcount, cursors)
+        lines = procedure.split("\n")
+        head = "CREATE OR REPLACE FUNCTION " + proc
+        if not lines[0].startswith(head) or not lines[0].endswith(" RETURN " + returns):
+            raise Unsupported("a function that calls itself (its head could not be rewritten)")
+        lines[0] = "CREATE OR REPLACE PROCEDURE " + proc + lines[0][len(head):-len(" RETURN " + returns)]
+        # a function with no RETURN gets RETURN NULL added; a procedure's is bare
+        lines = ["  RETURN;" if line == "  RETURN NULL;" else line for line in lines]
+        characteristic = lines[1]
+        wrapper = "\n".join([
+            "CREATE OR REPLACE FUNCTION %s%s RETURN %s" % (name, "(%s)" % signature if signature else "",
+                                                       returns),
+            characteristic,
+            "AS",
+            "  sqlingpl_result %s;" % local,
+            "  sqlingpl_depth INT;",
+            "BEGIN",
+            "  sqlingpl_depth := @@max_sp_recursion_depth;",
+            "  SET max_sp_recursion_depth = 255;",
+            "  CALL %s(%s);" % (proc, ", ".join([p for p, _, _ in params] + ["sqlingpl_result"])),
+            "  SET max_sp_recursion_depth = sqlingpl_depth;",
+            "  RETURN sqlingpl_result;",
+            "END;"])
+        return ["\n".join(lines), wrapper]
 
 
 # The copies a trigger for several events is split into (see trigger).

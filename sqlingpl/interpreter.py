@@ -1291,7 +1291,10 @@ class Interpreter:
         name = decl.name.upper()
         if sql is not None:
             try:
-                self.engine.connection.execute(sql)
+                # one CREATE, or (a function that calls itself, on MariaDB) the
+                # procedure that recurses and the function that calls it
+                for statement in (sql if isinstance(sql, list) else [sql]):
+                    self.engine.connection.execute(statement)
                 self.engine.__dict__.pop("_native_overloads", None)
                 self.native_functions[name] = None
                 self._native_waiting.pop(name, None)
@@ -1473,6 +1476,9 @@ class Interpreter:
             return
         try:
             self.engine.connection.execute("DROP FUNCTION IF EXISTS %s" % name)
+            if self.engine.adapter.name == "mariadb" and "." not in name:
+                # and the procedure a function that called itself ran in
+                self.engine.connection.execute("DROP PROCEDURE IF EXISTS %s$rec" % name)
         except Exception:
             self._native_rollback()
         self.engine.__dict__.pop("_native_overloads", None)

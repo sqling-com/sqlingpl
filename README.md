@@ -1349,6 +1349,16 @@ there is no single signature to register a function under — one with a default
 is legitimately called with two arguments in one query and three in the next.
 On DuckDB these statements fail as they always have.
 
+**A function that calls itself on MariaDB.** MariaDB refuses a recursive stored
+function, but lets a procedure recurse, so such a function's copy is a procedure
+`name$rec` with a function `name` in front of it -- SQL calls `fact(n)` as written,
+from any client. Each call to itself runs just before the statement that uses it,
+which is only right where Oracle would evaluate it anyway: one inside a `CASE`,
+after `AND` / `OR`, or in `COALESCE`, `DECODE`, `NVL2`, an `ELSIF` or a `WHILE`
+condition keeps running in PL/SQL, and says so. How deep it may go is MariaDB's
+`thread_stack` (some tens of levels at the stock 292 KB; a recursion of 255 is
+MariaDB's ceiling).
+
 ## The `(+)` outer join
 
 Oracle marks the *optional* side of a join by putting `(+)` on the column

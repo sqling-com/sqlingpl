@@ -127,6 +127,10 @@ def translate_script(text, target="postgres", plain=True):
                         sql, reason = native.compile_function(engine, decl)
                         if sql is None:
                             raise Unsupported(reason)
+                        if isinstance(sql, list):
+                            # a function that calls itself, on MariaDB: its procedure, then it
+                            sql = "\n\n".join(s.rstrip().rstrip(";") + ";" for s in sql[:-1]) \
+                                + "\n\n" + sql[-1]
                         entry["sql"] = sql
                     else:
                         tr = Translator(backend); tr.call_procedures = True

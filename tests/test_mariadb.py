@@ -1214,3 +1214,58 @@ def test_months_between_and_dd_mon_rr_dates(database):
         assert Decimal(str(row[3])) == 5 and row[4] == "keep 28-feb-07"
     finally:
         s.close()
+
+
+# A function that calls itself (2026-12-20): MariaDB refuses a recursive stored
+# function (1424) but lets a procedure recurse, so the body is written as NAME$rec
+# with an OUT result and NAME calls it.  A call Oracle might not evaluate -- in a
+# CASE, after AND / OR -- cannot be moved ahead of its statement, and is refused.
+_RECURSIVE = """
+CREATE OR REPLACE FUNCTION fact(n NUMBER) RETURN NUMBER IS
+BEGIN IF n <= 1 THEN RETURN 1; END IF; RETURN n * fact(n - 1); END;
+/
+CREATE OR REPLACE FUNCTION fib(n NUMBER) RETURN NUMBER IS
+BEGIN IF n < 2 THEN RETURN n; ELSE RETURN fib(n - 1) + fib(n - 2); END IF; END;
+/
+CREATE OR REPLACE FUNCTION rev(s VARCHAR2) RETURN VARCHAR2 IS
+BEGIN IF s IS NULL OR LENGTH(s) <= 1 THEN RETURN s; END IF; RETURN rev(SUBSTR(s, 2)) || SUBSTR(s, 1, 1); END;
+/
+CREATE OR REPLACE FUNCTION in_case(n NUMBER) RETURN NUMBER IS
+BEGIN RETURN CASE WHEN n <= 1 THEN 1 ELSE n * in_case(n - 1) END; END;
+/
+"""
+
+
+@live
+def test_a_function_that_calls_itself_runs_in_sql(database):
+    interp, stream = _session(database)
+    try:
+        interp.run_source(_RECURSIVE)
+        assert interp.native_functions["FACT"] is None
+        assert interp.native_functions["REV"] is None
+        assert "might not evaluate" in interp.native_functions["IN_CASE"]
+        rows = interp.query("SELECT fact(5), fact(20), fib(10), rev('abcdef') FROM dual")[1]
+        assert rows == [(120, 2432902008176640000, 55, "fedcba")]
+        per_row = interp.query("SELECT n, fact(n) FROM (SELECT 3 n FROM dual UNION ALL "
+                               "SELECT 6 FROM dual) ORDER BY n")[1]
+        assert per_row == [(3, 6), (6, 720)]
+    finally:
+        interp.close()
+
+
+@live
+def test_a_recursive_function_works_for_other_clients(database):
+    import pymysql
+    interp, _ = _session(database)
+    try:
+        interp.run_source(_RECURSIVE)
+    finally:
+        interp.close()
+    connection = pymysql.connect(autocommit=True, **parse_target(_url(database)))
+    try:
+        cursor = connection.cursor()
+        cursor.execute("SET SESSION sql_mode = 'ORACLE'")
+        cursor.execute("SELECT fact(6)")                # recursion turned on by fact itself
+        assert int(cursor.fetchone()[0]) == 720
+    finally:
+        connection.close()

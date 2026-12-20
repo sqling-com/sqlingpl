@@ -81,6 +81,9 @@ class Translator:
         self.dates = set()         # those of them that are DATEs (date arithmetic)
         self.numbers = set()       # and those that are numbers (see concat_operand)
         self.cursor_state = []     # those OPENed / FETCHed: their %FOUND etc. are tracked
+        # A function that calls itself, for a backend whose functions may not
+        # (MariaDB): written as a procedure, see _recursive_function.
+        self.recursion = None
         if hasattr(backend, "bind_translator"):
             backend.bind_translator(self)
 
@@ -107,12 +110,66 @@ class Translator:
                                   "(%s)" % p.name, p.line)
             params.append((p.name, self.type(p.datatype, p.line, param=True), default))
         returns = self.type(decl.return_type, decl.line, param=True)
+        if getattr(self.b, "self_calls_via_procedure", False) and _calls_itself(decl):
+            return self._recursive_function(decl, params, returns)
         declarations = self.declarations(decl.declarations)
         body = self.statements(decl.body, 1)
         handlers = self.handlers(decl.handlers, 1)
         return self.b.function(decl.name, params, returns, declarations, body, handlers,
                                self.records, self.uses_rowcount, self.cursor_state,
                                package=self.package.name if self.package else None)
+
+    def _recursive_function(self, decl, params, returns):
+        """A function that calls itself, where the database's functions may
+        not (MariaDB: "Recursive stored functions and triggers are not
+        allowed") and its procedures may.  The body becomes a procedure with
+        an OUT result; each call to itself, a CALL put before the statement
+        that uses it, into a variable; RETURN x, setting the result.  A
+        function of the same name calls the procedure, so SQL is unchanged.
+
+        Moving a call ahead of its statement is only right where Oracle would
+        evaluate it anyway: inside CASE, AND / OR, COALESCE, DECODE, NVL2, a
+        later ELSIF or a WHILE condition, it might not -- run it there and the
+        recursion's base case may never stop it -- so those are refused."""
+        if self.package:
+            raise Unsupported("a function in a package that calls itself", decl.line)
+        if any(default is not None for _, _, default in params):
+            raise Unsupported("a function that calls itself with a parameter default", decl.line)
+        self.recursion = {"name": decl.name.upper(), "proc": decl.name + "$rec",
+                          "arity": len(params), "temps": [], "pending": None, "guard": 0}
+        declarations = self.declarations(decl.declarations)
+        body = self.statements(decl.body, 1)
+        handlers = self.handlers(decl.handlers, 1)
+        temps = self.recursion["temps"]
+        return self.b.recursive_function(decl.name, self.recursion["proc"], params, returns,
+                                         declarations, temps, body, handlers, self.records,
+                                         self.uses_rowcount, self.cursor_state)
+
+    def _guarded(self, translate):
+        """Translate where Oracle may not evaluate: no call to itself is moved out."""
+        if self.recursion is None:
+            return translate()
+        self.recursion["guard"] += 1
+        try:
+            return translate()
+        finally:
+            self.recursion["guard"] -= 1
+
+    def _self_call(self, n):
+        """A call to the function being written, as a procedure CALL ahead of the
+        statement, and its variable in its place."""
+        rec = self.recursion
+        if rec["guard"] or rec["pending"] is None:
+            raise Unsupported("a call to itself where Oracle might not evaluate it (in a "
+                              "CASE, AND / OR, COALESCE, DECODE, NVL2, ELSIF, WHILE "
+                              "condition or a declaration)", n.line)
+        if any(isinstance(a, ast.NamedArg) for a in n.args) or len(n.args) != rec["arity"]:
+            raise Unsupported("a call to itself with named or omitted arguments", n.line)
+        args = [self.oracle(a) for a in n.args]
+        temp = "sqlingpl_r%d" % (len(rec["temps"]) + 1)
+        rec["temps"].append(temp)
+        rec["pending"].append("CALL %s(%s);" % (rec["proc"], ", ".join(args + [temp])))
+        return temp
 
     def procedure(self, decl):
         """CREATE PROCEDURE text for a standalone PROCEDURE's SubprogramDecl (Postgres 11+,
@@ -310,6 +367,17 @@ class Translator:
         return out
 
     def statement(self, st, depth):
+        if self.recursion is None:
+            return self._statement(st, depth)
+        outer, self.recursion["pending"] = self.recursion["pending"], []
+        try:
+            lines = self._statement(st, depth)
+            hoisted = [self.b.line(depth, call) for call in self.recursion["pending"]]
+        finally:
+            self.recursion["pending"] = outer
+        return hoisted + lines
+
+    def _statement(self, st, depth):
         b, line = self.b, getattr(st, "line", None)
         if isinstance(st, ast.NullStmt):
             return [b.line(depth, "NULL;")]
@@ -320,11 +388,15 @@ class Translator:
                 if self.trigger["returns"] is None:
                     raise Unsupported("RETURN in a trigger body", line)
                 return [b.line(depth, line) for line in self.trigger["returns"]]
+            if self.recursion is not None and st.expr is not None:
+                return [b.line(depth, "sqlingpl_result := %s;" % self.expr(st.expr)),
+                        b.line(depth, "RETURN;")]
             return [b.line(depth, "RETURN%s;" % (" " + self.expr(st.expr) if st.expr is not None else ""))]
         if isinstance(st, ast.If):
             out = []
             for i, (cond, body) in enumerate(st.branches):
-                out.append(b.line(depth, "%s %s THEN" % ("IF" if i == 0 else "ELSIF", self.expr(cond))))
+                test = self.expr(cond) if i == 0 else self._guarded(lambda: self.expr(cond))
+                out.append(b.line(depth, "%s %s THEN" % ("IF" if i == 0 else "ELSIF", test)))
                 out.extend(self.statements(body, depth + 1) or [b.line(depth + 1, "NULL;")])
             if st.else_body is not None:
                 out.append(b.line(depth, "ELSE"))
@@ -338,7 +410,8 @@ class Translator:
                 with self._case_selector(st.selector, st.line) as selector:
                     test = ast.CaseChoices(choices=[when], predicates=[False]) \
                         if not isinstance(when, ast.CaseChoices) else when
-                    out.append(b.line(depth + 1, "WHEN %s THEN" % self.expr(test)))
+                    out.append(b.line(depth + 1, "WHEN %s THEN"
+                                      % self._guarded(lambda: self.expr(test))))
                 out.extend(self.statements(body, depth + 2) or [b.line(depth + 2, "NULL;")])
             if st.else_body is not None:
                 out.append(b.line(depth + 1, "ELSE"))
@@ -348,7 +421,7 @@ class Translator:
         if isinstance(st, ast.CaseStmt):
             out = [b.line(depth, "CASE%s" % (" " + self.expr(st.selector) if st.selector is not None else ""))]
             for when, body in st.whens:
-                out.append(b.line(depth + 1, "WHEN %s THEN" % self.expr(when)))
+                out.append(b.line(depth + 1, "WHEN %s THEN" % self._guarded(lambda: self.expr(when))))
                 out.extend(self.statements(body, depth + 2) or [b.line(depth + 2, "NULL;")])
             if st.else_body is not None:
                 out.append(b.line(depth + 1, "ELSE"))
@@ -363,7 +436,7 @@ class Translator:
             return self.loop(st, depth, b.line(depth, "%sLOOP" % self.label(st.label)))
         if isinstance(st, ast.WhileLoop):
             return self.loop(st, depth, b.line(depth, "%sWHILE %s LOOP" % (
-                self.label(st.label), self.expr(st.condition))))
+                self.label(st.label), self._guarded(lambda: self.expr(st.condition)))))
         if isinstance(st, ast.ForLoop):
             self.locals.add(st.var.upper())
             self.numbers.add(st.var.upper())
@@ -553,6 +626,14 @@ class Translator:
         return False
 
     def oracle(self, n):
+        if self.recursion is not None and isinstance(n, ast.CaseExpr) \
+                and self.recursion.get("case") is not n:
+            # a CASE evaluates only the branch it takes
+            outer, self.recursion["case"] = self.recursion.get("case"), n
+            try:
+                return self._guarded(lambda: self.oracle(n))
+            finally:
+                self.recursion["case"] = outer
         if isinstance(n, ast.Literal):
             v = n.value
             if v is None:
@@ -618,6 +699,15 @@ class Translator:
                     and isinstance(n.args[0], ast.Literal):
                 what = "%s " % self.oracle(n.args[2]) if len(n.args) == 3 else ""
                 return "TRIM(%s %sFROM %s)" % (n.args[0].value, what, self.oracle(n.args[1]))
+            if self.recursion is not None and n.parts[-1].upper() == self.recursion["name"] \
+                    and len(n.parts) == 1:
+                return self._self_call(n)
+            if self.recursion is not None and upper in ("COALESCE", "DECODE", "NVL2") and n.args:
+                # evaluated only as far as needed: the first argument always
+                first = self.oracle(n.args[0]) if not isinstance(n.args[0], ast.NamedArg) else None
+                rest = self._guarded(lambda: [self.oracle(a) for a in n.args[1:]])
+                if first is not None:
+                    return "%s(%s)" % (name, ", ".join([first] + rest))
             self.check_callee(n.parts, n.line)
             if len(n.parts) == 3:
                 # OWNER.PACKAGE.FUNCTION: the package is a schema of its own in
@@ -656,6 +746,10 @@ class Translator:
             # writes a DECIMAL's every place) is given each side.
             return "(%s || %s)" % (self.b.concat_operand(self, n.left, self.oracle(n.left)),
                                    self.b.concat_operand(self, n.right, self.oracle(n.right)))
+        if isinstance(n, ast.Binary) and self.recursion is not None and n.op.upper() in ("AND", "OR"):
+            left = self.oracle(n.left)              # always evaluated; the right side may not be
+            right = self._guarded(lambda: self.oracle(n.right))
+            return "(%s %s %s)" % (left, self.b.operator(n.op.upper()), right)
         if isinstance(n, ast.Binary):
             op = self.b.operator(n.op.upper())
             if op in ("+", "-"):
@@ -712,6 +806,25 @@ class Translator:
         if isinstance(n, ast.Cast):
             return "CAST(%s AS %s)" % (self.oracle(n.expr), self.type(n.datatype, n.line, param=True))
         raise Unsupported(_kind(n) + " in an expression", getattr(n, "line", None))
+
+
+def _calls_itself(decl):
+    """True when a function's body, declarations or handlers call it by name."""
+    own = decl.name.upper()
+    seen = set()
+
+    def walk(node):
+        if id(node) in seen:
+            return False
+        seen.add(id(node))
+        if isinstance(node, ast.Call) and len(node.parts) == 1 and node.parts[0].upper() == own:
+            return True
+        if isinstance(node, (list, tuple)):
+            return any(walk(x) for x in node)
+        if hasattr(node, "__dict__") and type(node).__module__ == ast.__name__:
+            return any(walk(v) for v in vars(node).values())
+        return False
+    return walk([decl.declarations, decl.body, decl.handlers])
 
 
 def _case_selector_ok(node):
