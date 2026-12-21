@@ -517,6 +517,12 @@ class Interpreter:
                 if not self.call_stack:
                     self._base_frame = _anonymous_frame((item.line or 1) - 1)
                 self.execute_item(item)
+                if self.deferred and not self._retrying:
+                    # what waits for this is made now, not at the end of the script:
+                    # a query in between would not find it
+                    created = self._created_name(item)
+                    if created:
+                        self.retry_deferred(only={created})
             except PlsqlError as exc:
                 # A bare SQL statement is an item rather than a statement, so
                 # nothing inside will have said where it was.
@@ -582,8 +588,9 @@ class Interpreter:
         if kind == "SqlPassthrough":
             m = self._VIEW_HEAD.match(item.sql or "")
             if m is not None:
-                if getattr(self.engine.adapter, "name", "") not in ("postgres", "pglite"):
-                    return False          # SQLite takes a view over what is not there yet
+                if getattr(self.engine.adapter, "name", "") == "sqlite":
+                    return False          # SQLite takes a view over what is not there yet;
+                                          # Postgres, DuckDB and MariaDB check at CREATE
                 name = m.group(1)
             else:
                 # an index, ALTER TABLE, COMMENT or GRANT on a table the script
@@ -623,9 +630,26 @@ class Interpreter:
                  "schema": getattr(self, "_explicit_schema", None)}
         self.deferred.append(entry)
         if name:
-            self.report("-- WARNING: %s waits: %s -- tried again at the end of the script"
+            self.report("-- WARNING: %s waits: %s -- tried again when what it reads exists"
                         % (self._object_key(name), exc))
         return True
+
+    _CREATED = re.compile(
+        r"\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:NO)?FORCE\s+|(?:NON)?EDITIONABLE\s+|GLOBAL\s+TEMPORARY\s+"
+        r"|PRIVATE\s+TEMPORARY\s+|PUBLIC\s+)*(?:TABLE|VIEW|MATERIALIZED\s+VIEW|SYNONYM)\s+(?:IF\s+NOT\s+EXISTS\s+)?"
+        r"((?:\"[^\"]+\"|[\w$#]+)(?:\s*\.\s*(?:\"[^\"]+\"|[\w$#]+))?)", re.IGNORECASE)
+
+    def _created_name(self, item):
+        """The bare name of the table, view or synonym ``item`` created, or None."""
+        kind = type(item).__name__
+        if kind == "SqlPassthrough":
+            m = self._CREATED.match(item.sql or "")
+            name = m.group(1) if m else None
+        elif kind in ("CreateMaterializedView", "CreateSynonym", "CreateTemporaryTable"):
+            name = getattr(item, "name", None)
+        else:
+            name = None
+        return self._object_key(name).split(".")[-1] if name else None
 
     @staticmethod
     def _object_key(name):
@@ -673,10 +697,13 @@ class Interpreter:
             if current:
                 self._push_pg_session_user(current)
 
-    def retry_deferred(self):
+    def retry_deferred(self, only=None):
         """Create the waiting views whose dependencies now exist, over and
         over until a pass creates nothing (a view may wait on another).
+        ``only``: the names just created -- try just what mentions one of
+        them, and what mentions a view that then got made.
         Returns how many are still waiting."""
+        names = None if only is None else {n.upper() for n in only}
         if not self.deferred or self._retrying:
             return len(self.deferred)
         self._retrying = True
@@ -685,6 +712,10 @@ class Interpreter:
             while progress and self.deferred:
                 progress = False
                 for entry in list(self.deferred):
+                    if names is not None and not any(
+                            re.search(r'(?i)(?<![\w$#])"?%s"?(?![\w$#])' % re.escape(n), entry["text"] or "")
+                            for n in names):
+                        continue                  # nothing it reads was just made
                     if entry["name"] is None and getattr(entry["item"], "name", None) and any(
                             d["name"] for d in self.deferred if d is not entry
                             and d["name"] == self._object_key(entry["item"].name)):
@@ -699,15 +730,17 @@ class Interpreter:
                             pass
                         continue
                     self.deferred.remove(entry)
+                    if names is not None and entry["name"]:
+                        names.add(entry["name"].split(".")[-1])      # a view over it may be next
                     progress = True
                     if entry["name"]:
                         self.report("-- %s created after waiting." % entry["name"])
         finally:
             self._retrying = False
-        if self.deferred:
-            names = [d["name"] for d in self.deferred if d["name"]]
+        if self.deferred and only is None:          # the end of the script, not a retry on the way
+            waiting = [d["name"] for d in self.deferred if d["name"]]
             self.report("-- WARNING: %d statement(s) still waiting: %s"
-                        % (len(names), ", ".join(names[:10]) + (" ..." if len(names) > 10 else "")))
+                        % (len(waiting), ", ".join(waiting[:10]) + (" ..." if len(waiting) > 10 else "")))
         return len(self.deferred)
 
     def resubmit_text(self):

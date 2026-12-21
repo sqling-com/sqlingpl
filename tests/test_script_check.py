@@ -136,3 +136,32 @@ def test_an_undefined_variable_is_a_warning_that_names_it(kit, capsys):
 def test_what_it_will_not_do(kit, capsys):
     assert main(["--check", "deploy.sql", "-e", "postgres"]) == 2      # DDL on a real server
     assert main(["--check", "nosuch.sql"]) == 2
+
+
+ORDERED_LATER = """CREATE TABLE base_t (id NUMBER, amt NUMBER);
+CREATE OR REPLACE FORCE EDITIONABLE VIEW "V_TOP" ("ID", "AMT") AS SELECT id, amt FROM v_base WHERE amt > 5;
+CREATE OR REPLACE PROCEDURE p_total (p_out OUT NUMBER) AS
+BEGIN
+  SELECT SUM(amt) INTO p_out FROM v_top;
+END;
+/
+CREATE OR REPLACE FORCE EDITIONABLE VIEW "V_BASE" ("ID", "AMT") AS SELECT id, amt FROM base_t;
+"""
+
+
+@pytest.mark.parametrize("engine", ["sqlite", "duckdb"])
+def test_what_comes_before_what_it_reads_is_not_an_error(kit, capsys, engine):
+    """An export lists views and code by name, not by what they read: a view or a
+    procedure often comes before the view it selects from.  Oracle creates it (invalid,
+    for a procedure) and it is fine once the view exists; it waits, and is checked again."""
+    (kit / "later.sql").write_text(ORDERED_LATER)
+    status, out = check(capsys, "later.sql", "-e", engine)
+    assert status == 0 and "0 errors" in out, out
+
+
+def test_what_is_never_made_is_still_an_error_at_its_own_line(kit, capsys):
+    (kit / "never.sql").write_text("CREATE TABLE x (a NUMBER);\n"
+                                   "CREATE OR REPLACE PROCEDURE p AS v NUMBER;\n"
+                                   "BEGIN SELECT COUNT(*) INTO v FROM never_made; END;\n/\n")
+    status, out = check(capsys, "never.sql")
+    assert status == 1 and "never.sql:3" in out and "never_made" in out     # the SELECT in it

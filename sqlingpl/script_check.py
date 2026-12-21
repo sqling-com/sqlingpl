@@ -126,6 +126,9 @@ class ScriptCheck:
         self.files = set()
         self._stack = []                 # [(file, include line of the parent)]
         self._item_line = None
+        # what failed only for something the script makes later: (item, how, findings,
+        # where); tried again as each thing is made, reported if still failing at the end
+        self._waiting = []
         self._execute = interpreter.execute_item
         self._run_script_file = interpreter.run_script_file
         self._parse_source = interpreter.parse_source
@@ -149,6 +152,58 @@ class ScriptCheck:
             self._add("error", getattr(exc, "line", None), _code(exc), exc.message, file=path)
             return not _is_unreadable(exc)
         return True
+
+    def finish(self):
+        """The end of the scripts: what still waits is reported, where it was written."""
+        self._retry(None)
+        for item, how, findings, where in self._waiting:
+            for kind, line, code, message in findings:
+                self._add(kind, line, code, message, where=where)
+        self._waiting = []
+
+    # -- what waits for something made later --------------------------------------------------
+    def _missing_only(self, findings):
+        return bool(findings) and all(code == "ORA-00942" or self.interp._TABLE_MISSING.search(message or "")
+                                      for _kind, _line, code, message in findings)
+
+    def _wait(self, item, how, findings):
+        where = self._stack[-1] if self._stack else ("", "")
+        self._waiting.append((item, how, findings, where))
+
+    def _retry(self, created):
+        """Try again what waits and names ``created`` (everything, when None)."""
+        names = None if created is None else {created.upper()}
+        progress = True
+        while progress and self._waiting:
+            progress = False
+            for entry in list(self._waiting):
+                item, how, _findings, where = entry
+                text = _text_of(item)
+                if names is not None and not any(
+                        re.search(r'(?i)(?<![\w$#])"?%s"?(?![\w$#])' % re.escape(n), text) for n in names):
+                    continue
+                found = self._try(item, how)
+                if found and self._missing_only(found):
+                    continue                              # still waiting
+                self._waiting.remove(entry)
+                progress = True
+                for kind, line, code, message in found:
+                    self._add(kind, line, code, message, where=where)
+                made = self.interp._created_name(item) if how == "run" else None
+                if names is not None and made:
+                    names.add(made)
+
+    def _try(self, item, how):
+        """Run or compile ``item`` once; its findings, [] when it went through."""
+        if how == "run":
+            try:
+                self._execute(item)
+                return []
+            except PlsqlError as exc:
+                return [("error", exc.line or item.line, _code(exc), exc.message)]
+            except Exception as exc:              # noqa: BLE001
+                return [("unsupported", item.line, "--", str(exc).split("\n")[0])]
+        return self._compile_findings(item)
 
     # -- the item runner ---------------------------------------------------------------------
     def _item(self, item):
@@ -196,8 +251,15 @@ class ScriptCheck:
         """Run an item on the copy; True when it ran."""
         try:
             self._execute(item)
+            created = self.interp._created_name(item)
+            if created and self._waiting:
+                self._retry(created)
             return True
         except PlsqlError as exc:
+            finding = [("error", exc.line or item.line, _code(exc), exc.message)]
+            if self.interp._VIEW_HEAD.match(_text_of(item)) and self._missing_only(finding):
+                self._wait(item, "run", finding)         # a view over what comes later
+                return False
             why = _oracle_only(_text_of(item), exc.message)
             if why:
                 self._add("unsupported", exc.line or item.line, "--", why)
@@ -208,20 +270,30 @@ class ScriptCheck:
         return False
 
     def _compile(self, item):
+        found = self._compile_findings(item)
+        if type(item).__name__ in _UNIT_KINDS and self._missing_only(found):
+            # Oracle creates it invalid and it compiles once what it reads exists
+            self._wait(item, "compile", found)
+            return
+        for kind, line, code, message in found:
+            self._add(kind, line, code, message)
+
+    def _compile_findings(self, item):
         from .check import check_program
         try:
             found = check_program(self.interp, _Program([item]))
         except Exception as exc:          # noqa: BLE001
-            self._add("unsupported", item.line, "--", "could not be checked: %s"
-                      % str(exc).split("\n")[0])
-            return
+            return [("unsupported", item.line, "--", "could not be checked: %s"
+                     % str(exc).split("\n")[0])]
+        out = []
         for d in found:
             why = _oracle_only(_text_of(item), d.message)
             if why:
-                self._add("unsupported", d.line or item.line, "--", why)
+                out.append(("unsupported", d.line or item.line, "--", why))
                 continue
             kind = "warning" if d.severity == "warning" else _kind_of_text(d.message)
-            self._add(kind, d.line or item.line, d.code, d.message)
+            out.append((kind, d.line or item.line, d.code, d.message))
+        return out
 
     def _script_file(self, path, args=(), relative_to_script=False):
         resolved = self.interp._resolve_script(path, relative_to_script) or path
@@ -246,8 +318,8 @@ class ScriptCheck:
         return name.upper()
 
     # -- findings ----------------------------------------------------------------------------
-    def _add(self, kind, line, code, message, file=None):
-        here, included_at = (self._stack[-1] if self._stack else (file or "", ""))
+    def _add(self, kind, line, code, message, file=None, where=None):
+        here, included_at = where or (self._stack[-1] if self._stack else (file or "", ""))
         message = " ".join(str(message or "").split())
         if code and message.upper().startswith(str(code).upper() + ":"):
             message = message[len(code) + 1:].strip()        # PLS-00103: PLS-00103: ...
@@ -395,6 +467,7 @@ def run_check(options, stream=None):
                 print("sqlingpl --check: no script %s" % script, file=sys.stderr)
                 return 2
             check.check_file(script)
+        check.finish()
         report = check.json() if options.format == "json" else check.text(options.warnings)
         if schema_errors and options.format != "json":
             report = ("note: %d statement%s of the schema scripts failed, so some findings may "
