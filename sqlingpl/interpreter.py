@@ -639,6 +639,37 @@ class Interpreter:
                         % (self._object_key(name), exc))
         return True
 
+    def set_current_schema(self, schema, quiet=False):
+        """ALTER SESSION SET CURRENT_SCHEMA, and the CLI's --user: names written
+        without a schema are this one's; a qualified name keeps its own."""
+        set_session_user(schema)
+        self._explicit_schema = schema
+        # Attach the schema up front so a later
+        # ``SELECT * FROM SCOTT.foo`` finds it without the
+        # error-driven "no such database" retry printing an
+        # apologetic "Schema SCOTT created." beside the query
+        # result.  Drop the schema from created_schemas
+        # afterwards -- the ``Session altered.`` line already
+        # tells the visitor which schema is current; a
+        # follow-up "Schema SCOTT created" is redundant noise.
+        # Also: on Postgres, this has to run BEFORE the
+        # search_path push below, or Postgres silently accepts
+        # the SET pointing at a missing schema and unqualified
+        # CREATE TABLE still lands in public (what Dan saw).
+        try:
+            if not self.engine._is_attached(schema):
+                self.engine.create_schema(schema)
+                try:
+                    self.engine.created_schemas.remove(schema)
+                except ValueError:
+                    pass
+        except Exception:
+            pass
+        self._push_pg_session_user(schema)
+        if self.settings.feedback and not quiet:
+            self.report("Session altered.  CURRENT_SCHEMA is now %s."
+                        % schema)
+
     _CREATED = re.compile(
         r"\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:NO)?FORCE\s+|(?:NON)?EDITIONABLE\s+|GLOBAL\s+TEMPORARY\s+"
         r"|PRIVATE\s+TEMPORARY\s+|PUBLIC\s+)*(?:TABLE|VIEW|MATERIALIZED\s+VIEW|SYNONYM)\s+(?:IF\s+NOT\s+EXISTS\s+)?"
@@ -3957,34 +3988,7 @@ class Interpreter:
                 r'("[^"]+"|[A-Za-z_][\w$#]*)',
                 text)
             if match:
-                schema = match.group(1).strip('"').upper()
-                set_session_user(schema)
-                self._explicit_schema = schema
-                # Attach the schema up front so a later
-                # ``SELECT * FROM SCOTT.foo`` finds it without the
-                # error-driven "no such database" retry printing an
-                # apologetic "Schema SCOTT created." beside the query
-                # result.  Drop the schema from created_schemas
-                # afterwards -- the ``Session altered.`` line already
-                # tells the visitor which schema is current; a
-                # follow-up "Schema SCOTT created" is redundant noise.
-                # Also: on Postgres, this has to run BEFORE the
-                # search_path push below, or Postgres silently accepts
-                # the SET pointing at a missing schema and unqualified
-                # CREATE TABLE still lands in public (what Dan saw).
-                try:
-                    if not self.engine._is_attached(schema):
-                        self.engine.create_schema(schema)
-                        try:
-                            self.engine.created_schemas.remove(schema)
-                        except ValueError:
-                            pass
-                except Exception:
-                    pass
-                self._push_pg_session_user(schema)
-                if self.settings.feedback:
-                    self.report("Session altered.  CURRENT_SCHEMA is now %s."
-                                % schema)
+                self.set_current_schema(match.group(1).strip('"').upper())
                 return
         ccflags = re.search(r"\bPLSQL_CCFLAGS\s*=\s*'((?:[^']|'')*)'", item.text or "",
                             re.IGNORECASE) if item.kind == "ALTER SESSION" else None

@@ -445,6 +445,9 @@ def run_check(options, stream=None):
             interp.substitutor.define(name.strip(), value)
         if getattr(options, "args", None):
             interp.substitutor.set_positional(options.args)     # &1, &2 ... after the script
+        if getattr(options, "user", None):
+            # before the starting schema too: what it makes unqualified is the user's
+            interp.set_current_schema(options.user.strip('"').upper(), quiet=True)
         # the starting schema: run as written, its own errors reported apart
         baseline = ScriptCheck(interp)
         baseline._execute = interp.execute_item

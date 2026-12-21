@@ -87,6 +87,10 @@ def build_parser():
                              "word ending in .sql; one that is not there is skipped with "
                              "a warning), and values for the scripts' &1, &2, ... "
                              "parameters (the other words)")
+    parser.add_argument("-u", "--user", metavar="NAME",
+                        help="the session's user and current schema, as ALTER SESSION SET "
+                             "CURRENT_SCHEMA = NAME before the first script: a name "
+                             "written without a schema is NAME's; HR.T stays in HR")
     parser.add_argument("-d", "--database", default=":memory:",
                         help="database file, or a server's connection string "
                              "-- postgresql://, mariadb://, or Oracle's "
@@ -258,6 +262,8 @@ def main(argv=None):
     # A script's positional parameters: "sqlingpl report.sql 10 SALES" makes
     # &1 and &2 available to it.
     interpreter.substitutor.set_positional(options.args)
+    if options.user:
+        interpreter.set_current_schema(options.user.strip('"').upper(), quiet=True)
 
     try:
         if options.command is not None:

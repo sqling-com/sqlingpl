@@ -1288,6 +1288,29 @@ class DuckdbAdapter(EngineAdapter):
         except Exception:
             return False
 
+    def push_session_user(self, engine, name):
+        """ALTER SESSION SET CURRENT_SCHEMA (and --user) on DuckDB: the schema goes
+        first on DuckDB's search_path, where a name without a schema is created
+        and looked for; the path the connection started with stays behind it, so
+        DUAL and the Oracle functions still resolve.  A name with no schema of its
+        own -- the login user -- puts the starting path back (objects in main)."""
+        try:
+            connection = engine.connection
+            base = getattr(engine, "_duckdb_base_search_path", None)
+            if base is None:
+                base = connection.execute("SELECT current_setting('search_path')").fetchone()[0] or ""
+                engine._duckdb_base_search_path = base
+            schemas = {str(n).lower(): str(n) for n in self.attached_names(engine)}
+            target = schemas.get((name or "").lower()) if name else None
+            if target is None or target.lower() == "main":
+                path = base
+            else:
+                rest = [p for p in base.split(",") if p.strip() and p.strip().strip('"').lower() != target.lower()]
+                path = ",".join([target] + (rest or ["main"]))
+            connection.execute("SET search_path = '%s'" % path.replace("'", "''"))
+        except Exception:
+            pass
+
     # -- error translation flags --------------------------------------
 
     aborts_transaction_on_constraint = True

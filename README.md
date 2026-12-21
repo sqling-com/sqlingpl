@@ -95,11 +95,18 @@ created before what it reads waits, and is made as soon as a later statement, or
 later script, makes it; only what still waits after the last script is written to
 `<first script>.resubmit.sql`.
 
+`-u NAME` / `--user NAME` sets the session's user and current schema before the first
+script, as `ALTER SESSION SET CURRENT_SCHEMA = NAME` would: a table, view or unit
+written without a schema is created in and looked for in `NAME`; a qualified name
+(`HR.EMP`) keeps its own schema. `--check` takes it too, and applies it to the
+`--schema` scripts as well. On Postgres `USER` still answers with the server login.
+
 ```console
 sqlingpl                            start the REPL (in-memory database)
 sqlingpl script.sql                 run a script against an in-memory database
 sqlingpl -d app.sqlite script.sql   run against a file — stored code persists
 sqlingpl -d app.sqlite a.sql b.sql  several scripts, one after another, one session
+sqlingpl -u sales sales_ddl.sql     as user SALES: unqualified names are SALES's, HR.T stays HR's
 sqlingpl -d app.duckdb -e duckdb    use DuckDB instead of SQLite
 sqlingpl -c "BEGIN NULL; END;"      run one statement
 cat script.sql | sqlingpl -         read from standard input
