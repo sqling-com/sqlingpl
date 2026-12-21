@@ -124,7 +124,6 @@ MODERN_MARIADB = {
     "modern.122_json_object_absent": "12c+ gap: JSON_OBJECT ... ABSENT ON NULL keeps the null",
     "modern.12c_default_on_null": "12c+ gap: DEFAULT ON NULL with a literal default",
     "modern.12c_identity_always_refuses_a_value": "12c+ gap: GENERATED ALWAYS AS IDENTITY takes an explicit value (ORA-32795)",
-    "modern.12c_identity_by_default_on_null": "12c+ gap: IDENTITY (START WITH n) ignored; next value follows an explicit one",
     "modern.12c_match_recognize": "12c+ gap: MATCH_RECOGNIZE",
     "modern.12c_multiple_indexes_same_columns": "12c+ gap: CREATE BITMAP INDEX ... INVISIBLE",
     "modern.12c_temporal_validity": "12c+ gap: PERIOD FOR / AS OF PERIOD FOR",

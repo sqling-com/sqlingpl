@@ -4574,17 +4574,27 @@ def _sub_outside_quotes(pattern, replacement, sql):
 _STRING_LITERAL_RE = re.compile(r"'(?:[^']|'')*'", re.DOTALL)
 
 
+# one short of 64 bits each way: MariaDB's sequences stop at 9223372036854775806
+_SEQUENCE_LOW, _SEQUENCE_HIGH = -(2 ** 63 - 2), 2 ** 63 - 2
+
+
 def _sequence_options(options):
-    """An identity column's sequence options as CREATE SEQUENCE writes them."""
+    """An identity column's sequence options as CREATE SEQUENCE writes them.
+
+    Each bound inside a 64-bit sequence's range: Oracle's "no limit" is MAXVALUE
+    9999999999999999999999999999 (28 nines), which DuckDB ("Expected an integer
+    argument for option maxvalue") refuses.  No identity comes near either end."""
+    def bounded(value):
+        return max(_SEQUENCE_LOW, min(_SEQUENCE_HIGH, int(value)))
     out = ""
     if options.get("start_with") is not None:
-        out += " START WITH %d" % options["start_with"]
+        out += " START WITH %d" % bounded(options["start_with"])
     if options.get("increment_by") is not None:
-        out += " INCREMENT BY %d" % options["increment_by"]
+        out += " INCREMENT BY %d" % bounded(options["increment_by"])
     if options.get("min_value") is not None:
-        out += " MINVALUE %d" % options["min_value"]
+        out += " MINVALUE %d" % bounded(options["min_value"])
     if options.get("max_value") is not None:
-        out += " MAXVALUE %d" % options["max_value"]
+        out += " MAXVALUE %d" % bounded(options["max_value"])
     if options.get("cycle"):
         out += " CYCLE"
     return out
@@ -6014,6 +6024,11 @@ class SqlEngine:
         alone: an identity column has to stay an integer, and a database made
         before this keeps its types."""
         if not re.search(r"\d|\*", sql):
+            return sql
+        if re.match(r"(?is)\s*(?:CREATE|ALTER|DROP|COMMENT|GRANT|REVOKE|TRUNCATE)\b", sql) \
+                and not re.search(r"(?is)\bAS\s*\(?\s*(?:SELECT|WITH)\b", sql):
+            # DDL is not arithmetic: MINVALUE -1 in a CREATE SEQUENCE became
+            # -CAST(1 AS HUGEINT).  A view's or CTAS's query is, and is widened.
             return sql
         # MariaDB: its widest exact number; a recursive WITH takes its columns'
         # types from the anchor row, so 20! was ORA-01438 there as well

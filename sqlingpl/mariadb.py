@@ -601,7 +601,10 @@ def rewrite_sequences(sql):
 # in front of the CREATE TABLE, separated by semicolons.  The driver sends
 # one statement at a time.
 _SEQUENCE_PRELUDE = re.compile(
-    r"^\s*(CREATE\s+SEQUENCE\s+IF\s+NOT\s+EXISTS\s+[\w$#.\"]+)\s*;\s*",
+    # with its options (START WITH, MAXVALUE ...): without them only a bare
+    # identity was split off, and one with options reached the server as two
+    # statements in one -- a syntax error
+    r"^\s*(CREATE\s+SEQUENCE\s+IF\s+NOT\s+EXISTS\s+[\w$#.\"]+[^;]*?)\s*;\s*",
     re.IGNORECASE)
 
 
