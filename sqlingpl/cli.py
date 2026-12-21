@@ -140,10 +140,27 @@ def build_parser():
                         help="side-by-side audit against the given backend. "
                              "Default output is two-column text to stdout; "
                              "use --format and --out to redirect.")
+    parser.add_argument("--check", action="store_true",
+                        help="check the script against an in-memory copy of its schema "
+                             "without running it on any real database: DDL runs on the "
+                             "copy, code units are compile-checked, DML and blocks are "
+                             "checked unless --run; every error is reported, with its "
+                             "file and line. Exit status 0 clean, 1 errors, 2 could not "
+                             "check")
+    parser.add_argument("--schema", action="append", metavar="FILE",
+                        help="--check: a script that builds the starting schema "
+                             "(repeatable, run in order). Or -d app.sqlite: a copy of it")
+    parser.add_argument("--define", action="append", metavar="NAME=VALUE",
+                        help="--check: a substitution variable (&NAME); repeatable")
+    parser.add_argument("--run", action="store_true",
+                        help="--check: run DML and anonymous blocks on the copy too, "
+                             "for errors in data the script inserts itself")
+    parser.add_argument("--warnings", action="store_true",
+                        help="--check: list warnings (undefined &variables ...) as well")
     parser.add_argument("--format", default="text",
                         choices=["text", "json", "html", "sql"],
-                        help="audit/translate output format (default: text; "
-                             "sql is --translate only)")
+                        help="audit/translate/check output format (default: text; "
+                             "sql is --translate only; check takes text or json)")
     parser.add_argument("--out", metavar="PATH",
                         help="audit output file (default: stdout)")
     parser.add_argument("--only-changed", action="store_true",
@@ -167,6 +184,13 @@ def main(argv=None):
         # the point is to see what SQL would reach the backend, not run it.
         return run_rewrite(options)
 
+    if options.check:
+        # A deployment script against a throwaway copy of its schema; nothing real is touched.
+        from .script_check import run_check
+        options.scripts = [options.script] if options.script else []
+        if options.database == ":memory:":
+            options.database = None
+        return run_check(options)
     if options.translate is not None:
         return run_translate(options)
     if options.audit is not None:

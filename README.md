@@ -140,6 +140,46 @@ SQLite session to an in-memory DuckDB one. A CONNECT that fails leaves the
 session where it was. Script and `-c` runs
 print **no** banner, so their output stays parseable.
 
+## Checking a script before you deploy it
+
+A deployment script that fails half-way -- a typo, a column renamed last release,
+a package body that no longer compiles -- can be found before it reaches a real
+database. `--check` builds the schema in memory and walks the script against it:
+
+```console
+$ sqlingpl --check deploy.sql --schema schema.sql
+deploy.sql:5          ORA-00955  name is already used by an existing object (table existing_tab already exists)  [error]
+deploy.sql:7          ORA-00904  invalid identifier (no such column: statsu)  [error]
+deploy.sql:10         PLS-00103  unexpected token at start of statement (found 'CREAT')  [error]
+pkg/order_pkg.sql:9 (included at deploy.sql:11) PLS-00201  identifier 'V_TOTL' must be declared  [error]
+deploy.sql:9          --         GRANT skipped: privileges are not checked  [skipped]
+
+checked 14 statements in 2 files: 4 errors, 0 unsupported, 1 skipped
+```
+
+* DDL (`CREATE`, `ALTER`, `DROP` of tables, views, sequences ...) runs on the copy,
+  so a later statement sees what an earlier one made.
+* Procedures, functions, packages and triggers are stored and compile-checked --
+  including the package body Oracle takes "with compilation errors" without
+  failing the script.
+* DML, queries and anonymous blocks are compile-checked, not run: an empty copy
+  would answer differently from the real database. `--run` runs them too, for
+  errors in data the script inserts itself (duplicate keys, missing parents).
+* `@` / `@@` includes are followed; every finding says its file and line, and the
+  line that included it. Every error is reported, not only the first.
+* Each finding is an **error** (the script is wrong), **unsupported** (valid
+  Oracle that SQLing does not take, such as `ALTER SYSTEM` or a database link --
+  no verdict), or **skipped** (`GRANT`, `REVOKE`).
+
+The schema comes from `--schema` scripts (repeatable, run in order) or from an
+existing database file with `-d app.sqlite`, which is copied first -- the file
+itself is never changed. Substitution starts `ON`, as in SQL*Plus: give values
+with `--define name=value`; an undefined `&name` is checked as `NAME` and says so.
+`--format json --out report.json` writes a report for a pipeline. The exit status
+is 0 when no errors were found, 1 when some were, 2 when the script could not be
+checked. It runs on an in-memory SQLite (or `-e duckdb`) copy only: it refuses a
+server engine, where the script's DDL would run for real.
+
 ## Translating to another backend
 
 Three flags read a script and print what it would become somewhere else,

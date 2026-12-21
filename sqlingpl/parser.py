@@ -247,7 +247,10 @@ class Parser:
             text = self.source[self.tokens[start].pos:self.tokens[end - 1].end].strip()
         message = str(exc) if getattr(exc, "block_line", None) is not None \
             else "%s: %s" % (getattr(exc, "code", "PLS-00103"), exc.message)
-        return ast.UnparsedStatement(message=message, text=text, line=exc.line or first.line)
+        line = exc.line or first.line
+        if first.line and line and line > first.line + text.count("\n"):
+            line = first.line        # where it stopped is past the statement (end of input)
+        return ast.UnparsedStatement(message=message, text=text, line=line)
 
     def parse_top_level_item(self):
         token = self.tok

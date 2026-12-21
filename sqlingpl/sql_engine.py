@@ -11373,6 +11373,9 @@ class SqlEngine:
                 self._clear_aborted_transaction()
             self._tx_already_recovered = False
             return errors.predefined("DUP_VAL_ON_INDEX", text)
+        if re.search(r"referenced (?:update )?column \S+ not found", lowered):
+            # DuckDB: an unknown column -- "not found in table" is not the missing table
+            return errors.PlsqlError(-904, "invalid identifier (%s)" % text.split("\n")[0])
         if re.search(r'column "[^"]+"(?: of relation "[^"]+")? does not exist', lowered):
             # Postgres: an unknown column is an invalid identifier, not the missing
             # table the rule below took it for
@@ -11407,7 +11410,7 @@ class SqlEngine:
         if "divide by zero" in lowered or "division by zero" in lowered:
             return errors.predefined("ZERO_DIVIDE")
         if re.search(r"^(?:table|index|view|trigger) \S+ already exists|relation \S+ already exists"
-                     r"|already exists$", lowered):
+                     r"|already exists!?$", lowered):                  # DuckDB ends it with "!"
             # SQLite's "table T already exists" (Postgres "relation ..."): Oracle's ORA-00955
             return errors.PlsqlError(-955, "name is already used by an existing object (%s)" % text)
         # An INSERT whose value list does not match the column list. Oracle
