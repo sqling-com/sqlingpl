@@ -27,3 +27,17 @@ def test_modify_keeps_the_rows_and_their_keys(ddl):
     with pytest.raises(PlsqlError) as raised:
         i.run_source("INSERT INTO t (pk, note) VALUES (99, 'explicit');\n")
     assert raised.value.code == -32795
+
+
+def test_an_identity_typed_with_a_comma_is_still_always():
+    """NUMBER(10,0) GENERATED ALWAYS: the comma in the type split the column when the
+    table's definition was read, and an INSERT giving it a value went through."""
+    i = Interpreter(capture_output=True)
+    i.run_source('CREATE TABLE t ("PK" NUMBER(10,0) GENERATED ALWAYS AS IDENTITY MINVALUE 1 '
+                 'MAXVALUE 9999999999999999999999999999 INCREMENT BY 1 START WITH 1 CACHE 20 '
+                 'NOORDER NOCYCLE NOKEEP NOSCALE, "AMOUNT" NUMBER(10,2), "NOTE" VARCHAR2(50));\n')
+    with pytest.raises(PlsqlError) as raised:
+        i.run_source("INSERT INTO t (pk, note) VALUES (99, 'explicit');\n")
+    assert raised.value.code == -32795
+    i.run_source("INSERT INTO t (amount, note) VALUES (1.5, 'auto');\n")
+    assert [tuple(r) for r in i.query("SELECT pk, note FROM t")[1]] == [(1, "auto")]

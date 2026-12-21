@@ -8075,10 +8075,17 @@ class SqlEngine:
             except Exception:
                 row = None
             text = (row[0] if row else "") or ""
-            self._always_columns[key] = {
-                m.group(1).upper() for m in re.finditer(
-                    r'[(,]\s*"?([\w$#]+)"?\s[^,]*?%s' % re.escape(ALWAYS_MARK), text)} \
-                if ALWAYS_MARK in text else set()
+            # column by column, at the top level only: a type's own comma, as in
+            # NUMBER(10,0), split the column and its identity went unseen
+            always = set()
+            if ALWAYS_MARK in text and "(" in text:
+                body, _close = _balanced(text, text.index("("))
+                for column in _split_top_level(body or ""):
+                    if ALWAYS_MARK in column:
+                        name = re.match(r'\s*"?([\w$#]+)"?', column)
+                        if name:
+                            always.add(name.group(1).upper())
+            self._always_columns[key] = always
         always = self._always_columns[key]
         if not always:
             return
