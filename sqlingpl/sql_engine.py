@@ -3268,6 +3268,50 @@ def rewrite_replace_two_arg(sql):
     return "".join(out)
 
 
+_PAD_CALL = re.compile(r"(?<![\w.$#])([LR]PAD)\s*\(", re.IGNORECASE)
+
+
+def rewrite_pad_for_duckdb(sql):
+    """Oracle's LPAD / RPAD on DuckDB, whose own take a string and an INTEGER width
+    and three arguments, nothing else.  Oracle's width is any number -- LENGTH(c) + 2
+    is a BIGINT there, 2.7 a DECIMAL, both refused -- the pad is ' ' when left off,
+    the string may be a number or a date (LPAD(id, 6, '0')), and a width of 0 or
+    less is NULL, not ''.  So: TO_CHAR of the string, TRUNC of the width as an
+    INTEGER, the pad filled in.  Literals are stepped over, as in
+    rewrite_replace_two_arg."""
+    if not _PAD_CALL.search(sql):
+        return sql
+    out, at = [], 0
+    while at < len(sql):
+        found = _PAD_CALL.search(sql, at)
+        if found is None:
+            out.append(sql[at:])
+            break
+        literal_end = _string_literal_covering(sql, found.start(), at)
+        if literal_end is not None:
+            out.append(sql[at:literal_end])
+            at = literal_end
+            continue
+        inner, close = _balanced(sql, found.end() - 1)
+        if inner is None:
+            out.append(sql[at:found.end()])
+            at = found.end()
+            continue
+        arguments = [rewrite_pad_for_duckdb(a) for a in _split_arguments(inner)]
+        out.append(sql[at:found.start()])
+        if len(arguments) in (2, 3):
+            text = arguments[0].strip()
+            if not re.fullmatch(r"'(?:[^']|'')*'", text):
+                text = "to_char(%s)" % text
+            fill = arguments[2] if len(arguments) == 3 else "' '"
+            out.append("NULLIF(%s(%s, CAST(trunc(%s) AS INTEGER), %s), '')"
+                       % (found.group(1).lower(), text, arguments[1].strip(), fill.strip()))
+        else:
+            out.append("%s(%s)" % (found.group(1), ", ".join(arguments)))
+        at = close
+    return "".join(out)
+
+
 _NON_EMPTY_LITERAL = re.compile(r"\s*(?:'(?:[^']|'')+'|-?\d+(?:\.\d+)?)\s*\Z")
 
 
@@ -6104,7 +6148,7 @@ class SqlEngine:
                         continue
                     word = re.search(r"([A-Za-z_][\w$#.]*)\s*$", code[:k])
                     if word is None:
-                        return True                        # a bracket of its own
+                        continue                           # a bracket of its own: what holds it decides
                     name = word.group(1).split(".")[-1].upper()
                     return name in self._WIDE_SAFE_CALLS or name in self._WIDE_GROUPING_WORDS
             return True
@@ -10126,6 +10170,8 @@ class SqlEngine:
         # aware, so a REPLACE inside a CREATE TABLE default or a view body is
         # covered too.
         sql = rewrite_replace_two_arg(sql)
+        if self.adapter.name == "duckdb":
+            sql = rewrite_pad_for_duckdb(sql)
         # Oracle accepts almost any identifier as a table alias without
         # quotes; SQLite reserves some of the same words.  ``FROM
         # some_table inner WHERE ...`` reads as ``FROM some_table

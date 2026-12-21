@@ -1,0 +1,55 @@
+"""Positions and widths that DuckDB's string functions refused (2026-12-21).
+
+SUBSTR(c, (LENGTH(c)-4)+1, 7): the overflow rewrite took a bare bracket for a
+number context and cast the 4 to HUGEINT; DuckDB has no SUBSTR(VARCHAR, HUGEINT,
+...).  A bare bracket now goes by what holds it.
+
+LPAD / RPAD: DuckDB's take a string, an INTEGER width and a pad, nothing else.
+Oracle's width is any number (LENGTH(c)+2 is a BIGINT, 2.7 a DECIMAL), the pad
+defaults to ' ', the string may be a number or a date, and a width of 0 is NULL.
+"""
+import pytest
+
+from sqlingpl import Interpreter
+from sqlingpl.sql_engine import rewrite_pad_for_duckdb
+
+SETUP = ("CREATE TABLE s_t (c VARCHAR2(20), n NUMBER, i NUMBER(5), d DATE);\n"
+         "INSERT INTO s_t VALUES ('ABCDEFGH', 12.5, 42, DATE '2026-01-02');\n")
+
+CASES = [
+    ("substr(c, (length(c)-4)+1, 7)", "EFGH"),
+    ("substr(c, (length(c)-4+1), 7)", "EFGH"),
+    ("substr(c, length(c)-4+1, 7)", "EFGH"),
+    ("lpad(c, length(c)+2, '*')", "**ABCDEFGH"),
+    ("lpad('ab', 5) || '|'", "   ab|"),
+    ("rpad('ab', 5) || '|'", "ab   |"),
+    ("lpad('ab', 2.7, '*')", "ab"),
+    ("lpad('abcdef', 3)", "abc"),
+    ("nvl(lpad('ab', 0, '*'), 'NULL')", "NULL"),
+    ("lpad(123, 6, '0')", "000123"),
+    ("lpad(n, 6, '0')", "0012.5"),
+    ("lpad(i, 6, '0')", "000042"),
+    ("rpad(d, 12, '*')", "2026-01-02**"),
+    ("lpad(rpad(c, 10, '-'), 12, 'lpad(')", "lpABCDEFGH--"),
+]
+
+
+@pytest.fixture(scope="module", params=["sqlite", "duckdb"])
+def interp(request):
+    i = Interpreter(db_engine=request.param, capture_output=True)
+    i.run_source(SETUP)
+    return i
+
+
+@pytest.mark.parametrize("expression, expected", CASES)
+def test_same_answer_on_both_engines(interp, expression, expected):
+    assert interp.query("SELECT %s FROM s_t" % expression)[1] == [(expected,)]
+
+
+def test_overflow_is_still_caught_inside_brackets():
+    i = Interpreter(db_engine="duckdb", capture_output=True)
+    assert i.query("SELECT ((3000000000 * 3000000000) + 1) FROM dual")[1][0][0] == 9000000000000000001
+
+
+def test_a_literal_that_looks_like_a_call_is_left_alone():
+    assert rewrite_pad_for_duckdb("SELECT 'lpad(x, 1)' FROM dual") == "SELECT 'lpad(x, 1)' FROM dual"
