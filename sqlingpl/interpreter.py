@@ -622,6 +622,11 @@ class Interpreter:
             except Exception:
                 pass
         text = self._statement_text(program, item)
+        if name:
+            # the same view again -- a resubmit file run in the session that wrote
+            # it: one entry, the latest
+            key = self._object_key(name)
+            self.deferred[:] = [d for d in self.deferred if d["name"] != key]
         entry = {"item": item, "name": self._object_key(name) if name else None,
                  "text": text, "source": getattr(program, "source_name", None),
                  "error": str(exc),

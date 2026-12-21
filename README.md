@@ -86,10 +86,20 @@ Inside a session, `@file`, `@@file` and `START file` run another script;
 `@@` resolves relative to the calling script, `@` tries the working directory
 first. Words after the name become the script's `&1`, `&2`, …
 
+Several scripts can be named at once: every word after the first script that ends
+in `.sql` is another script, run after it in the same session (the other words are
+`&1`, `&2`, …). A script's `EXIT` ends that script, not the run; `WHENEVER SQLERROR
+EXIT` stops the run. A later script that is not there is skipped with a warning --
+handy for a `*.resubmit.sql` that only exists when something was left waiting. A view
+created before what it reads waits, and is made as soon as a later statement, or a
+later script, makes it; only what still waits after the last script is written to
+`<first script>.resubmit.sql`.
+
 ```console
 sqlingpl                            start the REPL (in-memory database)
 sqlingpl script.sql                 run a script against an in-memory database
 sqlingpl -d app.sqlite script.sql   run against a file — stored code persists
+sqlingpl -d app.sqlite a.sql b.sql  several scripts, one after another, one session
 sqlingpl -d app.duckdb -e duckdb    use DuckDB instead of SQLite
 sqlingpl -c "BEGIN NULL; END;"      run one statement
 cat script.sql | sqlingpl -         read from standard input

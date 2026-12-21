@@ -83,7 +83,10 @@ def build_parser():
     parser.add_argument("script", nargs="?",
                         help="script to run; '-' reads standard input")
     parser.add_argument("args", nargs="*",
-                        help="values for the script's &1, &2, ... parameters")
+                        help="more scripts to run after it, in the same session (any "
+                             "word ending in .sql; one that is not there is skipped with "
+                             "a warning), and values for the scripts' &1, &2, ... "
+                             "parameters (the other words)")
     parser.add_argument("-d", "--database", default=":memory:",
                         help="database file, or a server's connection string "
                              "-- postgresql://, mariadb://, or Oracle's "
@@ -178,6 +181,13 @@ def _engine_of(database):
 
 def main(argv=None):
     options = build_parser().parse_args(argv)
+    # "sqlingpl a.sql b.sql c.sql 10": b.sql and c.sql run after a.sql, in the same
+    # session; 10 is &1.  A view a.sql leaves waiting is made as soon as a later
+    # script makes what it reads.
+    options.more_scripts = []
+    if options.script and options.script != "-":
+        options.more_scripts = [a for a in options.args if a.lower().endswith(".sql")]
+        options.args = [a for a in options.args if not a.lower().endswith(".sql")]
 
     if options.rewrite is not None:
         # Oracle-in, target-dialect-out.  Doesn't open the interpreter --
@@ -187,7 +197,7 @@ def main(argv=None):
     if options.check:
         # A deployment script against a throwaway copy of its schema; nothing real is touched.
         from .script_check import run_check
-        options.scripts = [options.script] if options.script else []
+        options.scripts = ([options.script] if options.script else []) + options.more_scripts
         if options.database == ":memory:":
             options.database = None
         return run_check(options)
@@ -262,23 +272,38 @@ def main(argv=None):
             if not os.path.exists(options.script):
                 print("sqling: no such file: %s" % options.script, file=sys.stderr)
                 return 2
-            interpreter.script_dir = os.path.dirname(
-                os.path.abspath(options.script)) or "."
-            interpreter.in_script = True
-            if (os.path.getsize(options.script) > STREAM_ABOVE
-                    and not options.dump_ast):
-                code = run_streamed(interpreter, options.script)
-            else:
-                with open_script(options.script) as handle:
-                    source = handle.read()
-                code = run_text(interpreter, source, options.script,
-                                options.dump_ast)
+            code = 0
+            for number, script in enumerate([options.script] + options.more_scripts):
+                if number and not os.path.exists(script):
+                    # a later script -- a resubmit file, often -- that is not there
+                    interpreter.output.flush()
+                    print("sqling: warning: no such file: %s -- skipped" % script, file=sys.stderr)
+                    continue
+                code = run_script(interpreter, script, options.dump_ast)
+                if code:
+                    break           # it stopped itself: WHENEVER SQLERROR EXIT, EXIT n
+            # what still waits after every script, and every retry, goes to a file
             write_resubmit(interpreter, options.script)
             return code
 
         return repl(interpreter)
     finally:
         interpreter.close()
+
+
+def run_script(interpreter, script, dump_ast=False):
+    """Run one script file in the session; its exit code.  A plain EXIT ends the
+    script -- most scripts end with one -- and the next one still runs."""
+    interpreter.script_dir = os.path.dirname(os.path.abspath(script)) or "."
+    interpreter.in_script = True
+    # the last script's EXIT ended it, not this one: run_program stops at the flag
+    interpreter.should_exit = False
+    interpreter.exit_code = 0
+    if os.path.getsize(script) > STREAM_ABOVE and not dump_ast:
+        return run_streamed(interpreter, script)
+    with open_script(script) as handle:
+        source = handle.read()
+    return run_text(interpreter, source, script, dump_ast)
 
 
 def write_resubmit(interpreter, script):
