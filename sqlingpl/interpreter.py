@@ -579,8 +579,8 @@ class Interpreter:
         """
         if self._retrying:
             return False
-        if not self._MISSING.search(str(exc)):
-            return False
+        if not self._MISSING.search(str(exc)) or getattr(exc, "code", None) == -932:
+            return False          # "operator does not exist": wrong types, nothing to wait for
         kind = type(item).__name__
         # anything but a view waits only for a table the script makes later --
         # never for a column (a MODIFY of one that is not there is an error)

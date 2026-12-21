@@ -11314,6 +11314,10 @@ class SqlEngine:
             # Postgres: an operator for these types -- timestamp + integer -- is a
             # type mismatch, not the missing table the "does not exist" rule took it for
             return errors.PlsqlError(-932, "inconsistent datatypes (%s)" % text.split("\n")[0])
+        if "cannot compare values of type" in lowered or "no function matches the given name and argument types" in lowered and "binder error" in lowered:
+            # DuckDB: VARCHAR > INTEGER without a cast -- Oracle would convert, DuckDB
+            # refuses; a type mismatch, not the ORA-06512 it came out as
+            return errors.PlsqlError(-932, "inconsistent datatypes (%s)" % text.split("\n")[0])
         if "cannot insert a non-default value into column" in lowered:
             return errors.PlsqlError(-32795, "cannot insert into a generated always identity column")
         if "can only be updated to default" in lowered:
