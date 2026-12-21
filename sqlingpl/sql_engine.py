@@ -9569,9 +9569,16 @@ class SqlEngine:
             self.execute('DROP TABLE IF EXISTS %s' % temp_qualified,
                          internal=internal)
             self.execute(staged, internal=internal)
-            self.execute('INSERT INTO %s (%s) SELECT %s FROM %s'
-                         % (temp_qualified, columns, columns,
-                            original_qualified), internal=internal)
+            # the rows move with their keys: a GENERATED ALWAYS identity column
+            # is copied, not refused (ALTER TABLE ... MODIFY (pk NOT NULL) was
+            # ORA-32795 on such a table) -- Oracle keeps them the same way
+            self._copying_rows = True
+            try:
+                self.execute('INSERT INTO %s (%s) SELECT %s FROM %s'
+                             % (temp_qualified, columns, columns,
+                                original_qualified), internal=internal)
+            finally:
+                self._copying_rows = False
             self.execute('DROP TABLE %s' % original_qualified, internal=internal)
             original_dropped = True
             # SQLite's ALTER TABLE ... RENAME TO takes a bare new name;
@@ -10448,7 +10455,8 @@ class SqlEngine:
                 # statement before it even runs.
                 savepoint_name = None
         try:
-            if self.adapter.name == "sqlite" and sql.lstrip()[:6].upper() in ("INSERT", "UPDATE"):
+            if self.adapter.name == "sqlite" and sql.lstrip()[:6].upper() in ("INSERT", "UPDATE") \
+                    and not getattr(self, "_copying_rows", False):
                 self._refuse_always_identity(sql)
             columns, rows, rowcount = self.adapter.execute_statement(
                 self, sql, params, fetch)
