@@ -169,10 +169,12 @@ def test_modifying_a_constraint_is_refused_by_name(orders):
     assert "CONSTRAINT" in str(caught.value)
 
 
-def test_modifying_lob_storage_is_refused_by_name(orders):
-    with pytest.raises(PlsqlError) as caught:
-        orders.run("ALTER TABLE orders MODIFY LOB (note) (CACHE);\n")
-    assert "LOB" in str(caught.value)
+def test_modifying_lob_storage_is_storage_and_accepted(orders):
+    """Refused by name until 2026-12-21; an export's MODIFY LOB (col) (CACHE) stopped
+    the script.  It is where the LOB's bytes live, as the CREATE's LOB clause is."""
+    orders.run("ALTER TABLE orders MODIFY LOB (note) (CACHE);\n")
+    orders.run("INSERT INTO orders (id, nm) VALUES (3, 'third');\n")
+    assert orders.value("(SELECT nm FROM orders WHERE id = 3)") == "third"
 
 
 def test_a_failed_modify_leaves_the_table_usable(orders):

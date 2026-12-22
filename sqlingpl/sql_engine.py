@@ -8446,8 +8446,15 @@ class SqlEngine:
             tail = tail[:found.start()] + tail[end:]
 
     _LOB_CLAUSE = re.compile(r"\bLOB\s*\(", re.IGNORECASE)
+    # STORE AS [BASICFILE|SECUREFILE] [segment] [(...)] -- the segment name quoted
+    # ("LOB2_DOC_SEG", what DBMS_METADATA writes) or bare, with or without the
+    # file kind before it; never the next clause's word (STORE AS BASICFILE LOB ...)
     _LOB_STORE_AS = re.compile(
-        r"\s*STORE\s+AS\s+(?:BASICFILE|SECUREFILE)?(?:\s+\w+)?\s*\(?",
+        r"\s*STORE\s+AS(?:\s+(?:BASICFILE|SECUREFILE)\b)?"
+        r"(?:\s*(?:\"[^\"]+\"|(?!(?:LOB|TABLESPACE|PARTITION|SUBPARTITION|STORAGE|COMPRESS|NOCOMPRESS"
+        r"|CACHE|NOCACHE|LOGGING|NOLOGGING|ENABLE|DISABLE|PCTFREE|PCTUSED|INITRANS|SEGMENT|ORGANIZATION"
+        r"|PARALLEL|NOPARALLEL|MONITORING|NOMONITORING|ROW|VARRAY|NESTED|XMLTYPE|COLUMN)\b)"
+        r"(?<![\w$#])[A-Za-z_][\w$#]*(?:\.[A-Za-z_][\w$#]*)?))?\s*\(?",
         re.IGNORECASE)
 
     def _strip_lob_clauses(self, tail):
@@ -9542,6 +9549,9 @@ class SqlEngine:
                 self.execute(ddl.rstrip().rstrip(";"), internal=internal)
         return True
 
+    _MODIFY_LOB_STORAGE = re.compile(
+        r"\s*ALTER\s+TABLE\s+\S+\s+MODIFY\s+LOB\s*\(", re.IGNORECASE)
+
     def _execute_alter_modify(self, sql, internal):
         """Oracle's ALTER TABLE ... MODIFY, as each engine can express it.
 
@@ -9552,6 +9562,12 @@ class SqlEngine:
         SQLite's own prescribed procedure for this, and the only way to make a
         DEFAULT added after the fact apply to the inserts that follow.
         """
+        if self._MODIFY_LOB_STORAGE.match(sql):
+            # MODIFY LOB (col) (CACHE ...): where the LOB's bytes live -- the
+            # physical layout the LOB clause of a CREATE TABLE is stripped for
+            # (_strip_lob_clauses), here a statement of its own; the column is unchanged
+            self.rowcount = 0
+            return None
         try:
             parsed = alter_modify.parse(sql)
         except alter_modify.Unsupported as exc:
