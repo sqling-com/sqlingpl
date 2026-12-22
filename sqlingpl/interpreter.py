@@ -8633,7 +8633,8 @@ class Interpreter:
 
     def call_supplied(self, qualified, func, args, scope, line, as_statement):
         is_function = qualified in packages.FUNCTIONS
-        if is_function and as_statement and qualified != "RAISE_APPLICATION_ERROR":
+        if is_function and as_statement and qualified != "RAISE_APPLICATION_ERROR" \
+                and qualified not in packages.ALSO_PROCEDURES:
             raise PlsqlError(-221, "'%s' is a function; call it in an expression"
                              % qualified, line=line)
         if not is_function and not as_statement:

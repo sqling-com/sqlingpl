@@ -949,6 +949,32 @@ def test_smtp_send_a_message(session, smtp_server):
     assert "Body line" in captured[0]["body"]
 
 
+def test_smtp_send_with_the_procedure_forms(session, smtp_server):
+    """UTL_SMTP.HELO(c, 'host'); as a statement -- Oracle overloads each call as a
+    procedure, and most mail code is written so.  It was ORA-00221 "is a function"."""
+    port, captured = smtp_server
+    out = session.block("""
+        c := UTL_SMTP.OPEN_CONNECTION('127.0.0.1', %d);
+        UTL_SMTP.HELO(c, 'localhost');
+        UTL_SMTP.MAIL(c, 'alice@example.com');
+        UTL_SMTP.RCPT(c, 'bob@example.com');
+        UTL_SMTP.OPEN_DATA(c);
+        UTL_SMTP.WRITE_DATA(c, 'Subject: procedures' || UTL_TCP.CRLF || UTL_TCP.CRLF);
+        UTL_SMTP.WRITE_DATA(c, 'Body by procedure');
+        UTL_SMTP.CLOSE_DATA(c);
+        UTL_SMTP.QUIT(c);
+        DBMS_OUTPUT.PUT_LINE('sent');
+    """ % port, "c UTL_SMTP.CONNECTION;")
+    assert out == ["sent"]
+    import time
+    for _ in range(20):
+        if captured:
+            break
+        time.sleep(0.05)
+    assert captured and captured[0]["to"] == ["bob@example.com"]
+    assert "Body by procedure" in captured[0]["body"]
+
+
 def test_smtp_crlf_constant(session):
     out = session.block(
         "DBMS_OUTPUT.PUT_LINE(ASCII(SUBSTR(UTL_SMTP.CRLF, 1, 1)));"

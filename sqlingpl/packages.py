@@ -74,6 +74,14 @@ def supplied(*names):
 FUNCTIONS = set()
 
 
+# Members Oracle overloads as a procedure too: UTL_SMTP.HELO(c, 'host'); as a
+# statement is how most mail code is written, the function form returns the
+# server's reply.  Called as a statement, the reply is dropped.
+ALSO_PROCEDURES = {"UTL_SMTP." + _n for _n in (
+    "HELO", "EHLO", "AUTH", "MAIL", "RCPT", "DATA", "OPEN_DATA", "WRITE_DATA",
+    "WRITE_RAW_DATA", "CLOSE_DATA", "QUIT", "RSET", "NOOP", "VRFY", "COMMAND", "STARTTLS")}
+
+
 def supplied_function(*names):
     def register(func):
         params = getattr(func, "_supplied_params", None)
@@ -2105,10 +2113,10 @@ def _utl_smtp_lookup(interp, record):
     try:
         h = int(handle)
     except (TypeError, ValueError):
-        raise errors.PlsqlError(-29279, "SMTP connection handle is invalid")
+        raise errors.PlsqlError(-29277, "invalid SMTP operation: the connection handle is invalid")
     live = state["connections"].get(h)
     if live is None:
-        raise errors.PlsqlError(-29279, "SMTP connection is not open")
+        raise errors.PlsqlError(-29277, "invalid SMTP operation: the connection is not open")
     return live, h
 
 
