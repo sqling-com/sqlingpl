@@ -1993,6 +1993,7 @@ class Parser:
             return ast.ScalarType(name="SYS_REFCURSOR", line=line)
 
         parts = self.parse_dotted_name()
+        self.skip_db_link()                    # hr.emp.ename@hq%TYPE: the local column
 
         # %TYPE / %ROWTYPE anchoring
         if self.tok.is_op("%"):
@@ -2000,6 +2001,7 @@ class Parser:
             attribute = self.expect_name().upper()
             if attribute not in ("TYPE", "ROWTYPE"):
                 self.error("expected %TYPE or %ROWTYPE")
+            self.skip_db_link()                # and the form written emp.ename%TYPE@hq
             return ast.AnchoredType(parts=parts, kind=attribute, line=line)
 
         name = " ".join(parts) if len(parts) > 1 else parts[0]
@@ -2052,6 +2054,20 @@ class Parser:
         if len(parts) > 1:
             return ast.NamedType(parts=parts, line=line)
         return ast.ScalarType(name=name, precision=precision, scale=scale, line=line)
+
+    def skip_db_link(self):
+        """``@link``, ``@link.domain`` or ``@link@qualifier`` after a name in PL/SQL --
+        ``emp.ename@hq%TYPE``, ``v := pkg.f@hq@payroll(1)`` -- consumed and given back
+        as text (None when there is none).  There is no remote database here: the
+        name is the local one, as a link in SQL is (see db_links)."""
+        if not (self.tok.is_op("@") and self.peek().kind in ("IDENT", "QIDENT")):
+            return None
+        self.advance()
+        link = ".".join(self.parse_dotted_name())
+        if self.tok.is_op("@") and self.peek().kind in ("IDENT", "QIDENT"):
+            self.advance()
+            link += "@" + self.expect_name()
+        return link.upper()
 
     def parse_dotted_name(self):
         parts = [self.expect_name()]
@@ -2955,6 +2971,10 @@ class Parser:
                 else:
                     node = ast.MethodCall(base=node, name="", args=args,
                                           line=self.tok.line)
+            elif self.tok.is_op("@") and isinstance(node, ast.Ident) \
+                    and self.peek().kind in ("IDENT", "QIDENT"):
+                # pkg.f@hq(1), p@hq@payroll(x): a call through a link is the local one
+                self.skip_db_link()
             elif self.tok.is_op("%"):
                 if self.peek().kind != "IDENT":
                     break
