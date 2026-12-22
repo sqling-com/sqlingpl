@@ -22,6 +22,7 @@ import sys
 from decimal import Decimal
 
 from . import errors
+from .bfile import BFile, as_bfile
 from .types import to_display
 
 SUPPLIED = {}
@@ -1433,82 +1434,297 @@ SUPPLIED_TYPES = {
 
 
 # ===========================================================================
-# UTL_FILE -- a deliberately small subset
+# UTL_FILE
 # ===========================================================================
+# Files go through a directory object (CREATE DIRECTORY) and the OS's own
+# permissions, as SPOOL does.  Every file is opened in binary: FSEEK and FGETPOS
+# count bytes, GET_RAW / PUT_RAW move bytes, and text is UTF-8.  What each call
+# does at its edges -- a missing file, the end of the file, the newline FCLOSE
+# adds -- was checked against Oracle 23ai.
 
 class FileHandle:
-    __slots__ = ("path", "handle", "mode")
+    __slots__ = ("path", "handle", "mode", "byte_mode", "max_linesize", "last_byte")
 
-    def __init__(self, path, handle, mode):
+    def __init__(self, path, handle, mode, max_linesize=1024):
         self.path = path
         self.handle = handle
-        self.mode = mode
+        self.mode = mode                     # R, W or A
+        self.byte_mode = False
+        self.max_linesize = max_linesize
+        self.last_byte = None                # the last byte written, for FCLOSE's newline
 
 
-@supplied_function("UTL_FILE.FOPEN")
+_OPEN_FILES = []                             # for FCLOSE_ALL
+
+
+def _file_error(code, detail=None):
+    text = errors._PACKAGE_EXCEPTION_TEXT[code]
+    return errors.PlsqlError(code, text + (": " + detail if detail else ""))
+
+
+def _directory_path(interp, directory):
+    """The folder a directory object names.  One CREATE DIRECTORY made is
+    resolved; a name that is an existing folder is taken as one, as it was
+    before directories existed; anything else is INVALID_PATH."""
+    name = str(directory or "")
+    known = getattr(interp, "directories", {})
+    if name.upper() in known:
+        return known[name.upper()]
+    if name and os.path.isdir(name):
+        return name
+    raise _file_error(-29280)
+
+
+def _file_path(interp, directory, filename):
+    if filename is None or str(filename) == "":
+        raise _file_error(-29288)
+    return os.path.join(_directory_path(interp, directory), str(filename))
+
+
+@supplied_function("UTL_FILE.FOPEN", "UTL_FILE.FOPEN_NCHAR")
 def _fopen(interp, args):
-    directory, filename, mode = args[0], args[1], (args[2] or "R").upper()
-    # Oracle names a directory object, not a path.  One that CREATE DIRECTORY
-    # defined is resolved; anything else is taken as a path, which is how
-    # this worked before directories existed.
-    folder = getattr(interp, "directories", {}).get(
-        str(directory or "").upper(), str(directory or "."))
-    path = os.path.join(folder, str(filename))
-    python_mode = {"R": "r", "W": "w", "A": "a"}.get(mode[:1])
-    if python_mode is None:
-        raise errors.PlsqlError(-29289, "invalid file operation: mode %r" % mode)
+    directory, filename = args[0], args[1] if len(args) > 1 else None
+    mode = str(args[2] if len(args) > 2 and args[2] is not None else "").upper()
+    linesize = args[3] if len(args) > 3 else None
+    if mode not in ("R", "W", "A", "RB", "WB", "AB"):
+        raise _file_error(-29281)
+    if linesize is not None and not 1 <= int(linesize) <= 32767:
+        raise _file_error(-29287)
+    path = _file_path(interp, directory, filename)
     try:
-        handle = open(path, python_mode, encoding="utf-8", newline="")
+        handle = open(path, {"R": "rb", "W": "wb", "A": "ab"}[mode[0]])
+    except FileNotFoundError:
+        raise _file_error(-29283, "nonexistent file or path") from None
+    except PermissionError:
+        raise _file_error(-29289) from None
     except OSError as exc:
-        raise errors.PlsqlError(-29283, "invalid file operation: %s" % exc) from exc
-    return FileHandle(path, handle, mode)
+        raise _file_error(-29283, str(exc)) from exc
+    result = FileHandle(path, handle, mode[0], int(linesize) if linesize is not None else 1024)
+    result.byte_mode = mode.endswith("B")
+    _OPEN_FILES.append(result)
+    return result
 
 
-@supplied("UTL_FILE.PUT_LINE")
-def _file_put_line(interp, args):
-    handle = _as_handle(args[0])
-    handle.handle.write(_text(args[1] if len(args) > 1 else None) + "\n")
+def _as_handle(value, writing=None):
+    """The open handle; ``writing`` True / False also checks it was opened so."""
+    if not isinstance(value, FileHandle) or value.handle.closed:
+        raise errors.PlsqlError(-29282, "invalid file ID")
+    if writing is True and value.mode == "R" or writing is False and value.mode != "R":
+        raise _file_error(-29283)
+    return value
 
 
-@supplied("UTL_FILE.PUT")
+def _write(handle, data, autoflush=False):
+    if not data:
+        return
+    try:
+        handle.handle.write(data)
+    except OSError as exc:
+        raise _file_error(-29285, str(exc)) from exc
+    handle.last_byte = data[-1:]
+    if autoflush:
+        handle.handle.flush()
+
+
+def _encoded(value):
+    return _text(value).encode("utf-8")
+
+
+@supplied("UTL_FILE.PUT", "UTL_FILE.PUT_NCHAR")
 def _file_put(interp, args):
-    _as_handle(args[0]).handle.write(_text(args[1] if len(args) > 1 else None))
+    _write(_as_handle(args[0], writing=True), _encoded(args[1] if len(args) > 1 else None))
 
 
-@supplied("UTL_FILE.GET_LINE")
+@supplied("UTL_FILE.PUT_LINE", "UTL_FILE.PUT_LINE_NCHAR")
+def _file_put_line(interp, args):
+    handle = _as_handle(args[0], writing=True)
+    _write(handle, _encoded(args[1] if len(args) > 1 else None) + b"\n",
+           autoflush=bool(args[2]) if len(args) > 2 else False)
+
+
+@supplied("UTL_FILE.NEW_LINE")
+def _file_new_line(interp, args):
+    lines = _int_arg(args[1] if len(args) > 1 else 1, 1)
+    _write(_as_handle(args[0], writing=True), b"\n" * max(0, lines or 0))
+
+
+@supplied("UTL_FILE.PUTF", "UTL_FILE.PUTF_NCHAR")
+def _file_putf(interp, args):
+    """PUTF(f, format, arg1 .. arg5): each %s takes the next argument (none left:
+    nothing), and the two characters \\n are a newline."""
+    handle = _as_handle(args[0], writing=True)
+    values = [_text(a) for a in args[2:7]]
+    out, pieces = [], re.split(r"(%s|\\n)", _text(args[1] if len(args) > 1 else None))
+    for piece in pieces:
+        if piece == "%s":
+            out.append(values.pop(0) if values else "")
+        elif piece == "\\n":
+            out.append("\n")
+        else:
+            out.append(piece)
+    _write(handle, "".join(out).encode("utf-8"))
+
+
+@supplied("UTL_FILE.PUT_RAW")
+def _file_put_raw(interp, args):
+    value = args[1] if len(args) > 1 else None
+    if value is not None and not isinstance(value, (bytes, bytearray)):
+        value = bytes.fromhex(str(value))
+    _write(_as_handle(args[0], writing=True), bytes(value or b""),
+           autoflush=bool(args[2]) if len(args) > 2 else False)
+
+
+@supplied("UTL_FILE.FFLUSH")
+def _file_fflush(interp, args):
+    _as_handle(args[0], writing=True).handle.flush()
+
+
+@supplied("UTL_FILE.GET_LINE", "UTL_FILE.GET_LINE_NCHAR")
 def _file_get_line(interp, args):
-    """GET_LINE(f, buffer) -- writes into its OUT parameter, so it is a
-    procedure whose second argument the interpreter copies back."""
-    handle = _as_handle(args[0])
+    """GET_LINE(f, buffer OUT, len): the next line without its newline; at the
+    end of the file NO_DATA_FOUND, which ends every read loop."""
+    handle = _as_handle(args[0], writing=False)
     line = handle.handle.readline()
-    if line == "":
+    if line == b"":
         raise errors.no_data_found()
-    return {"__out__": {1: line.rstrip("\n")}}
+    text = line.rstrip(b"\n").rstrip(b"\r").decode("utf-8", errors="replace")
+    limit = _int_arg(args[2] if len(args) > 2 else None)
+    if limit is not None:
+        text = text[:limit]
+    return {"__out__": {1: text or None}}
+
+
+@supplied("UTL_FILE.GET_RAW")
+def _file_get_raw(interp, args):
+    """GET_RAW(f, buffer OUT, len): up to len bytes (32767 when left off); at the
+    end of the file NO_DATA_FOUND."""
+    handle = _as_handle(args[0], writing=False)
+    amount = _int_arg(args[2] if len(args) > 2 else None) or 32767
+    data = handle.handle.read(max(1, min(amount, 32767)))
+    if not data:
+        raise errors.no_data_found()
+    return {"__out__": {1: data}}
+
+
+@supplied("UTL_FILE.FSEEK")
+def _file_fseek(interp, args):
+    """FSEEK(f, absolute_offset, relative_offset): bytes from the start (0 is the
+    first), or from where the file is now."""
+    handle = _as_handle(args[0])
+    absolute = _int_arg(args[1] if len(args) > 1 else None)
+    relative = _int_arg(args[2] if len(args) > 2 else None)
+    size = os.path.getsize(handle.path)
+    target = absolute if absolute is not None else handle.handle.tell() + (relative or 0)
+    if target < 0 or target > size:
+        raise _file_error(-29290)
+    handle.handle.seek(target)
+    return {"__out__": {0: handle}}
+
+
+@supplied_function("UTL_FILE.FGETPOS")
+def _file_fgetpos(interp, args):
+    handle = _as_handle(args[0])
+    return Decimal(handle.handle.tell())
+
+
+@supplied("UTL_FILE.FGETATTR")
+def _file_fgetattr(interp, args):
+    """FGETATTR(location, filename, fexists OUT, file_length OUT, block_size OUT):
+    a file that is not there is FALSE with a NULL length and block size."""
+    path = _file_path(interp, args[0], args[1] if len(args) > 1 else None)
+    if not os.path.isfile(path):
+        return {"__out__": {2: False, 3: None, 4: None}}
+    try:
+        block = os.statvfs(path).f_frsize or 4096     # f_bsize is 1 MB on macOS
+    except (AttributeError, OSError):
+        block = 4096
+    return {"__out__": {2: True, 3: Decimal(os.path.getsize(path)), 4: Decimal(block)}}
+
+
+@supplied("UTL_FILE.FREMOVE")
+def _file_fremove(interp, args):
+    path = _file_path(interp, args[0], args[1] if len(args) > 1 else None)
+    if not os.path.isfile(path):
+        raise _file_error(-29283, "nonexistent file or path")
+    try:
+        os.remove(path)
+    except OSError as exc:
+        raise _file_error(-29291, str(exc)) from exc
+
+
+@supplied("UTL_FILE.FRENAME")
+def _file_frename(interp, args):
+    """FRENAME(src_location, src_filename, dest_location, dest_filename, overwrite)."""
+    source = _file_path(interp, args[0], args[1] if len(args) > 1 else None)
+    target = _file_path(interp, args[2] if len(args) > 2 else None, args[3] if len(args) > 3 else None)
+    overwrite = bool(args[4]) if len(args) > 4 and args[4] is not None else False
+    if not os.path.isfile(source):
+        raise _file_error(-29288)
+    if os.path.exists(target) and not overwrite:
+        raise _file_error(-29292, "destination file exists")
+    try:
+        os.replace(source, target)
+    except OSError as exc:
+        raise _file_error(-29292, str(exc)) from exc
+
+
+@supplied("UTL_FILE.FCOPY")
+def _file_fcopy(interp, args):
+    """FCOPY(src_location, src_filename, dest_location, dest_filename, start_line,
+    end_line): the lines from start_line (1 is the first) to end_line (the last
+    when left off)."""
+    source = _file_path(interp, args[0], args[1] if len(args) > 1 else None)
+    target = _file_path(interp, args[2] if len(args) > 2 else None, args[3] if len(args) > 3 else None)
+    first = _int_arg(args[4] if len(args) > 4 else 1, 1) or 1
+    last = _int_arg(args[5] if len(args) > 5 else None)
+    if first < 1 or last is not None and last < first:
+        raise _file_error(-29283, "invalid line range")
+    try:
+        with open(source, "rb") as src:
+            lines = src.readlines()
+    except FileNotFoundError:
+        raise _file_error(-29283, "nonexistent file or path") from None
+    try:
+        with open(target, "wb") as dest:
+            dest.writelines(lines[first - 1:last])
+    except OSError as exc:
+        raise _file_error(-29285, str(exc)) from exc
+
+
+def _close(handle):
+    # a text file whose last line was left open gets its newline, as Oracle's does
+    if handle.mode != "R" and not handle.byte_mode and handle.last_byte not in (None, b"\n"):
+        handle.handle.write(b"\n")
+    handle.handle.close()
+    if handle in _OPEN_FILES:
+        _OPEN_FILES.remove(handle)
 
 
 @supplied("UTL_FILE.FCLOSE")
 def _fclose(interp, args):
-    handle = _as_handle(args[0])
-    handle.handle.close()
+    _close(_as_handle(args[0]))
 
 
 @supplied("UTL_FILE.FCLOSE_ALL")
 def _fclose_all(interp, args):
-    return None
+    for handle in list(_OPEN_FILES):
+        if not handle.handle.closed:
+            _close(handle)
+    _OPEN_FILES.clear()
 
 
 @supplied_function("UTL_FILE.IS_OPEN")
 def _is_open(interp, args):
-    try:
-        return not _as_handle(args[0]).handle.closed
-    except errors.PlsqlError:
-        return False
+    value = args[0] if args else None
+    return isinstance(value, FileHandle) and not value.handle.closed
 
 
-def _as_handle(value):
-    if not isinstance(value, FileHandle):
-        raise errors.PlsqlError(-29282, "invalid file handle")
-    return value
+for _name, _code in errors.PACKAGE_EXCEPTIONS.items():
+    if _name.startswith("UTL_FILE."):
+        SUPPLIED_CONSTANTS[_name + "_ERRCODE"] = Decimal(_code)     # UTL_FILE.INVALID_PATH_ERRCODE
+
+# UTL_TCP's line end -- what mail and HTTP code builds its protocol lines with
+SUPPLIED_CONSTANTS["UTL_TCP.CRLF"] = "\r\n"
 
 
 # ===========================================================================
@@ -3690,10 +3906,171 @@ for _k, _v in (("CALL", 12), ("SESSION", 10), ("LOB_READONLY", 0), ("LOB_READWRI
     SUPPLIED_CONSTANTS["DBMS_LOB." + _k] = Decimal(_v)
 
 
+# -- BFILE ------------------------------------------------------------------
+# A BFILE names a file through a directory object (bfile.BFile).  FILEOPEN
+# checks the file is there and marks it open; reading it -- SUBSTR, READ, INSTR,
+# the LOAD*FROMFILE calls -- needs it open, as in Oracle; GETLENGTH does not.
+
+_OPEN_BFILES = set()
+
+
+def _bfile_key(value):
+    return (str(value.directory).upper(), str(value.filename))
+
+
+def _bfile_path(interp, value, operation):
+    try:
+        path = _file_path(interp, value.directory, value.filename)
+    except errors.PlsqlError:
+        path = None
+    if path is None or not os.path.isfile(path):
+        raise errors.PlsqlError(-22288, "file or LOB operation %s failed\nNo such file or directory"
+                                % operation)
+    return path
+
+
+def _bfile_bytes(interp, value):
+    if _bfile_key(value) not in _OPEN_BFILES:
+        raise errors.PlsqlError(-22289, "cannot perform FILEREAD operation on an unopened file or LOB")
+    with open(_bfile_path(interp, value, "FILEREAD"), "rb") as handle:
+        return handle.read()
+
+
+def _bfile_arg(args, index=0):
+    value = as_bfile(args[index] if len(args) > index else None)
+    if value is None:
+        raise errors.PlsqlError(-22275, "invalid LOB locator specified")
+    return value
+
+
+@supplied_function("BFILENAME")
+def _plsql_bfilename(interp, args):
+    if len(args) < 2 or args[0] is None or args[1] is None:
+        return None
+    return BFile(str(args[0]), str(args[1]))
+
+
+@supplied("DBMS_LOB.FILEOPEN", "DBMS_LOB.OPEN_FILE")
+def _lob_fileopen(interp, args):
+    value = _bfile_arg(args)
+    _bfile_path(interp, value, "FILEOPEN")
+    _OPEN_BFILES.add(_bfile_key(value))          # a second FILEOPEN is no error
+    return {"__out__": {0: value}}
+
+
+@supplied("DBMS_LOB.FILECLOSE")
+def _lob_fileclose(interp, args):
+    value = _bfile_arg(args)
+    _OPEN_BFILES.discard(_bfile_key(value))
+    return {"__out__": {0: value}}
+
+
+@supplied("DBMS_LOB.FILECLOSEALL")
+def _lob_filecloseall(interp, args):
+    _OPEN_BFILES.clear()
+
+
+@supplied_function("DBMS_LOB.FILEISOPEN")
+def _lob_fileisopen(interp, args):
+    return Decimal(1 if _bfile_key(_bfile_arg(args)) in _OPEN_BFILES else 0)
+
+
+@supplied_function("DBMS_LOB.FILEEXISTS")
+def _lob_fileexists(interp, args):
+    value = _bfile_arg(args)
+    try:
+        _bfile_path(interp, value, "FILEEXISTS")
+    except errors.PlsqlError:
+        return Decimal(0)
+    return Decimal(1)
+
+
+@supplied("DBMS_LOB.FILEGETNAME")
+def _lob_filegetname(interp, args):
+    value = _bfile_arg(args)
+    return {"__out__": {1: value.directory, 2: value.filename}}
+
+
+def _loaded(interp, args, index_src=1):
+    """The bytes LOAD*FROMFILE takes: ``amount`` of them from ``src_offset`` (1 is
+    the first); LOBMAXSIZE, or more than is left, is the rest of the file."""
+    data = _bfile_bytes(interp, _bfile_arg(args, index_src))
+    amount = _int_arg(args[2] if len(args) > 2 else None)
+    start = (_int_arg(args[4] if len(args) > 4 else 1, 1) or 1) - 1
+    if start > len(data):
+        raise errors.PlsqlError(-21560, "argument src_offset is null, invalid, or out of range")
+    chunk = data[start:] if amount is None or amount >= len(data) - start else data[start:start + amount]
+    return chunk, start
+
+
+def _placed(dest, piece, offset):
+    """``dest`` with ``piece`` written at ``offset`` (1 is the first), padded up to it --
+    zero bytes in a BLOB, spaces in a CLOB, as DBMS_LOB.WRITE pads."""
+    empty = b"" if isinstance(piece, bytes) else ""
+    if dest is None:
+        dest = empty
+    if isinstance(piece, bytes) and not isinstance(dest, bytes):
+        dest = str(dest).encode("utf-8")
+    elif not isinstance(piece, bytes) and isinstance(dest, bytes):
+        dest = dest.decode("utf-8", errors="replace")
+    start = max(0, offset - 1)
+    if len(dest) < start:
+        dest = dest + (b"\x00" if isinstance(piece, bytes) else " ") * (start - len(dest))
+    return dest[:start] + piece + dest[start + len(piece):]
+
+
+@supplied("DBMS_LOB.LOADFROMFILE")
+def _lob_loadfromfile(interp, args):
+    """LOADFROMFILE(dest IN OUT, src, amount, dest_offset, src_offset): the file's
+    bytes into a BLOB, or into a CLOB as UTF-8."""
+    chunk, _start = _loaded(interp, args)
+    dest = args[0] if args else None
+    offset = _int_arg(args[3] if len(args) > 3 else 1, 1) or 1
+    if isinstance(dest, str) and not isinstance(dest, BFile) and dest != "":
+        chunk = chunk.decode("utf-8", errors="replace")
+    return {"__out__": {0: _placed(dest, chunk, offset)}}
+
+
+@supplied("DBMS_LOB.LOADBLOBFROMFILE")
+def _lob_loadblobfromfile(interp, args):
+    """LOADBLOBFROMFILE(dest IN OUT, src, amount, dest_offset IN OUT, src_offset IN OUT):
+    both offsets come back past what was loaded."""
+    chunk, start = _loaded(interp, args)
+    offset = _int_arg(args[3] if len(args) > 3 else 1, 1) or 1
+    dest = args[0] if isinstance(args[0], bytes) else b""
+    return {"__out__": {0: _placed(dest, chunk, offset),
+                        3: Decimal(offset + len(chunk)), 4: Decimal(start + 1 + len(chunk))}}
+
+
+@supplied("DBMS_LOB.LOADCLOBFROMFILE")
+def _lob_loadclobfromfile(interp, args):
+    """LOADCLOBFROMFILE(dest IN OUT, src, amount, dest_offset IN OUT, src_offset IN OUT,
+    bfile_csid, lang_context IN OUT, warning OUT): the file read as UTF-8; dest_offset
+    counts characters, src_offset bytes, as Oracle's do."""
+    chunk, start = _loaded(interp, args)
+    text = chunk.decode("utf-8", errors="replace")
+    offset = _int_arg(args[3] if len(args) > 3 else 1, 1) or 1
+    dest = args[0] if isinstance(args[0], str) and not isinstance(args[0], BFile) else ""
+    out = {0: _placed(dest, text, offset),
+           3: Decimal(offset + len(text)), 4: Decimal(start + 1 + len(chunk))}
+    if len(args) > 6:
+        out[6] = args[6]
+    if len(args) > 7:
+        out[7] = Decimal(0)                      # warning: NO_WARNING
+    return {"__out__": out}
+
+
+for _k, _v in (("NO_WARNING", 0), ("WARN_INCONVERTIBLE_CHAR", 1), ("DEFAULT_CSID", 0),
+               ("DEFAULT_LANG_CTX", 0)):
+    SUPPLIED_CONSTANTS["DBMS_LOB." + _k] = Decimal(_v)
+
+
 @supplied_function("DBMS_LOB.GETLENGTH", "DBMS_LOB.GET_LENGTH")
 def _lob_getlength(interp, args):
     if not args or args[0] is None:
         return None
+    if isinstance(args[0], BFile):
+        return Decimal(os.path.getsize(_bfile_path(interp, args[0], "GETLENGTH")))   # open or not
     return Decimal(_lob_length(args[0]))
 
 
@@ -3702,6 +4079,8 @@ def _lob_substr(interp, args):
     value = args[0] if args else None
     if value is None:
         return None
+    if isinstance(value, BFile):
+        value = _bfile_bytes(interp, value)
     amount = _int_arg(args[1] if len(args) > 1 else 32767)
     offset = _int_arg(args[2] if len(args) > 2 else 1, 1)
     start = max(0, offset - 1)
@@ -3714,6 +4093,8 @@ def _lob_instr(interp, args):
     pattern = args[1] if len(args) > 1 else None
     if value is None or pattern is None:
         return None
+    if isinstance(value, BFile):
+        value = _bfile_bytes(interp, value)
     offset = _int_arg(args[2] if len(args) > 2 else 1, 1)
     nth = _int_arg(args[3] if len(args) > 3 else 1, 1)
     if isinstance(value, bytes) and not isinstance(pattern, bytes):
@@ -3883,6 +4264,8 @@ def _lob_read(interp, args):
     offset = _int_arg(args[2] if len(args) > 2 else 1, 1)
     if value is None:
         raise errors.PlsqlError(-22295, "LOB locator was never assigned to")
+    if isinstance(value, BFile):
+        value = _bfile_bytes(interp, value)
     start = max(0, offset - 1)
     if start >= len(value):
         # NO_DATA_FOUND semantics in Oracle.

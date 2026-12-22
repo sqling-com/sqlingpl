@@ -1788,6 +1788,8 @@ _DUCKDB_MACROS = [
      "date_trunc('month', CAST(d AS TIMESTAMP)) + INTERVAL 1 MONTH - INTERVAL 1 DAY"
      " + (CAST(d AS TIMESTAMP) - date_trunc('day', CAST(d AS TIMESTAMP)))"),
     ("bitand",       "(a, b)",    "CAST(a AS BIGINT) & CAST(b AS BIGINT)"),
+    # BFILENAME: a BFILE is the text DIRECTORY/file, as on the other engines
+    ("bfilename",    "(d, f)",    "CAST(d AS VARCHAR) || '/' || CAST(f AS VARCHAR)"),
     ("nanvl",        "(a, b)",    "CASE WHEN isnan(CAST(a AS DOUBLE)) "
                                   "THEN b ELSE a END"),
     # current_timestamp and localtimestamp pull in pytz through DuckDB's

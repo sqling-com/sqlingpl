@@ -5543,6 +5543,8 @@ class Interpreter:
         qualified = ".".join(p.upper() for p in parts[-2:])
         if qualified in errors.PACKAGE_EXCEPTIONS:
             return exc.code == errors.PACKAGE_EXCEPTIONS[qualified]
+        if qualified in errors.PACKAGE_USER_EXCEPTIONS:
+            return isinstance(exc, UserDefinedError) and exc.decl_id == qualified
         if name in errors.PREDEFINED:                    # STANDARD.NO_DATA_FOUND and the like
             return exc.code == errors.PREDEFINED[name]
         return False
@@ -5967,6 +5969,9 @@ class Interpreter:
             raise definition.raise_it(node.line)
         if name in errors.PREDEFINED:
             raise errors.predefined(name, line=node.line)
+        qualified = ".".join(p.upper() for p in node.name[-2:])
+        if qualified in errors.PACKAGE_EXCEPTIONS or qualified in errors.PACKAGE_USER_EXCEPTIONS:
+            raise errors.package_exception(qualified, line=node.line)   # RAISE utl_file.invalid_path
         raise PlsqlError(-6550, "exception '%s' must be declared" % name,
                          line=node.line)
 

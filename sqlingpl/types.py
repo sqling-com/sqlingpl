@@ -297,6 +297,10 @@ class StringType(PlsqlType):
     def coerce(self, value, line=None):
         if value is None:
             return None
+        if self.name.upper() == "BFILE" and isinstance(value, str):
+            # the file BFILENAME named, or the DIRECTORY/file text a column holds
+            from .bfile import as_bfile
+            return as_bfile(value)
         if isinstance(value, (bytes, bytearray, memoryview)):
             # Binary data.  A BLOB / RAW / BFILE keeps the bytes -- str() of
             # them made the text "b'...'" and every uploaded file a string;

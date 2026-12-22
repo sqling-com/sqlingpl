@@ -1002,6 +1002,19 @@ clamping to month end, `DECODE` matching NULL to NULL, and the `TO_CHAR` /
 `DBMS_UTILITY` (error stack), and no-op stubs for `DBMS_LOCK`, `DBMS_SESSION`
 and `DBMS_APPLICATION_INFO` so existing scripts run rather than stopping.
 
+`UTL_FILE` covers text and binary files: `FOPEN` (`r`/`w`/`a` and `rb`/`wb`/`ab`),
+`GET_LINE`, `PUT`, `PUT_LINE`, `PUTF`, `NEW_LINE`, `FFLUSH`, `GET_RAW`, `PUT_RAW`,
+`FSEEK`, `FGETPOS`, `FGETATTR`, `FCOPY`, `FRENAME`, `FREMOVE`, `IS_OPEN`, `FCLOSE`,
+`FCLOSE_ALL`, and its exceptions (`UTL_FILE.INVALID_OPERATION`, `INVALID_PATH`,
+`FILE_OPEN` …, raised and caught by name, with their `*_ERRCODE` constants).
+`UTL_TCP.CRLF` is there for code that builds protocol lines; a TCP connection is
+not. A `BFILE` reads a file through a directory: `BFILENAME`, `DBMS_LOB.FILEOPEN`,
+`FILECLOSE`, `FILECLOSEALL`, `FILEISOPEN`, `FILEEXISTS`, `FILEGETNAME`,
+`GETLENGTH` / `SUBSTR` / `READ` / `INSTR` on it, and `LOADFROMFILE`,
+`LOADBLOBFROMFILE`, `LOADCLOBFROMFILE` to bring it into a BLOB or CLOB. Each was
+checked against Oracle 23ai's answers; one difference: `FGETPOS` on a file being
+written gives the true position, where Oracle gives 0 until it flushes.
+
 **Oracle functions inside SQL, not just PL/SQL.** Neither SQLite nor DuckDB has `TO_CHAR`
 with an Oracle format model, `NVL`, `DECODE`, four-argument `INSTR`, `INITCAP`,
 `SOUNDEX`, `ADD_MONTHS`, `MONTHS_BETWEEN` or `DUAL`. sqlingpl installs them into
@@ -1762,7 +1775,8 @@ the session ends unless `ON COMMIT DROP DEFINITION` takes it sooner.
 `CREATE DIRECTORY` is honoured rather than ignored, because `UTL_FILE` opens
 through it: Oracle names a directory object, not a path, and a script that
 said `UTL_FILE.FOPEN('DMP', …)` would otherwise look for a folder called
-`DMP`. A name that was never defined is still taken as a path.
+`DMP`. A name that was never defined is still taken as a path when that
+folder exists, and is `UTL_FILE.INVALID_PATH` (ORA-29280) when it does not.
 
 `CREATE TYPE` makes a type PL/SQL can use: an object type with its
 attributes and `TYPE BODY` methods, or a collection type (`TABLE OF`,

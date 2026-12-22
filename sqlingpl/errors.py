@@ -133,7 +133,45 @@ PACKAGE_EXCEPTIONS = {
     "UTL_FILE.WRITE_ERROR":         -29285,
     "UTL_FILE.INTERNAL_ERROR":      -29286,
     "UTL_FILE.ACCESS_DENIED":       -29289,
+    "UTL_FILE.INVALID_MAXLINESIZE": -29287,
+    "UTL_FILE.INVALID_FILENAME":    -29288,
+    "UTL_FILE.INVALID_OFFSET":      -29290,
+    "UTL_FILE.DELETE_FAILED":       -29291,
+    "UTL_FILE.RENAME_FAILED":       -29292,
+    "UTL_FILE.CHARSETMISMATCH":     -29298,
 }
+
+# Oracle's own text for each, so RAISE utl_file.invalid_operation says what
+# Oracle says (checked against 23ai's UTL_FILE spec and its messages)
+_PACKAGE_EXCEPTION_TEXT = {
+    -29280: "invalid directory object",
+    -29281: "invalid mode",
+    -29282: "invalid file ID",
+    -29283: "invalid file operation",
+    -29284: "file read error",
+    -29285: "file write error",
+    -29286: "internal error",
+    -29287: "invalid maximum line size",
+    -29288: "invalid file name",
+    -29289: "directory access denied",
+    -29290: "invalid offset specified for seek",
+    -29291: "file remove operation failed",
+    -29292: "file rename operation failed",
+    -29298: "character set mismatch",
+}
+
+# Exceptions a supplied package declares with no PRAGMA EXCEPTION_INIT: SQLCODE 1,
+# "User-Defined Exception", told apart from every other one by name, not code
+PACKAGE_USER_EXCEPTIONS = {"UTL_FILE.FILE_OPEN"}
+
+
+def package_exception(qualified, line=None):
+    """The error ``RAISE pkg.name`` raises, for a supplied package's exception."""
+    if qualified in PACKAGE_USER_EXCEPTIONS:
+        return UserDefinedError(qualified, qualified.split(".")[-1])
+    code = PACKAGE_EXCEPTIONS[qualified]
+    text = _PACKAGE_EXCEPTION_TEXT.get(code) or qualified.split(".")[-1].lower().replace("_", " ")
+    return PlsqlError(code, text, line=line)
 
 _MESSAGES = {
     "ACCESS_INTO_NULL":        "Reference to uninitialized composite",
