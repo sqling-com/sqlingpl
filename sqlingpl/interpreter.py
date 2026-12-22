@@ -4716,7 +4716,7 @@ class Interpreter:
         _skippable = {"OR", "REPLACE", "FORCE", "NOFORCE",
                       "EDITIONABLE", "NONEDITIONABLE",
                       "GLOBAL", "TEMPORARY", "TEMP",
-                      "PUBLIC", "PRIVATE"}
+                      "PUBLIC", "PRIVATE", "SHARED"}
         if second in _skippable:
             tokens = sql.lstrip().split()
             # Skip the first token (CREATE / DROP / ALTER / ...) and
@@ -4730,6 +4730,8 @@ class Interpreter:
         if second not in objects:
             return
         noun = second.title()
+        if second == "DATABASE" and re.search(r"(?i)\bDATABASE\s+LINK\b", sql):
+            noun = "Database link"                  # not "Database created."
         self.report("%s %s." % (noun, verb))
 
     def report(self, message):

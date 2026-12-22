@@ -33,6 +33,10 @@ from .merge import _Text
 
 
 _NAME = r"(?:\"[^\"]+\"|[A-Za-z_][\w$#]*(?:\.[A-Za-z_][\w$#]*)*)"
+# A link's name may carry a connection qualifier: HQ@PAYROLL is link HQ reached
+# through qualifier PAYROLL -- several links to one database, each as its own user
+# or instance.  FROM t@hq@payroll names it so, and so does CREATE DATABASE LINK.
+_LINK = r"%s(?:\s*@\s*[A-Za-z_][\w$#]*)?" % _NAME
 
 # CREATE [SHARED] [PUBLIC] DATABASE LINK <name>
 #     [CONNECT TO <user> IDENTIFIED BY <password>] [USING '<service>']
@@ -42,12 +46,12 @@ _NAME = r"(?:\"[^\"]+\"|[A-Za-z_][\w$#]*(?:\.[A-Za-z_][\w$#]*)*)"
 # link to the current user's own schema looks like -- is still a link.
 CREATE = re.compile(
     r"^\s*CREATE\s+(?:SHARED\s+)?(?:PUBLIC\s+)?DATABASE\s+LINK\s+"
-    r"(?P<name>%s)" % _NAME, re.I)
+    r"(?P<name>%s)" % _LINK, re.I)
 DROP = re.compile(
-    r"^\s*DROP\s+(?:PUBLIC\s+)?DATABASE\s+LINK\s+(?P<name>%s)" % _NAME, re.I)
+    r"^\s*DROP\s+(?:PUBLIC\s+)?DATABASE\s+LINK\s+(?P<name>%s)" % _LINK, re.I)
 ALTER = re.compile(
     r"^\s*ALTER\s+(?:SHARED\s+)?(?:PUBLIC\s+)?DATABASE\s+LINK\s+"
-    r"(?P<name>%s)" % _NAME, re.I)
+    r"(?P<name>%s)" % _LINK, re.I)
 
 _CONNECT_TO = re.compile(r"\bCONNECT\s+TO\s+(?P<user>%s)" % _NAME, re.I)
 _USING = re.compile(r"\bUSING\s+'(?P<service>[^']*)'", re.I)
@@ -62,7 +66,7 @@ _USING = re.compile(r"\bUSING\s+'(?P<service>[^']*)'", re.I)
 REFERENCE = re.compile(
     r"(?P<object>\"[^\"]+\"|[A-Za-z_][\w$#]*"
     r"(?:\.(?:\"[^\"]+\"|[A-Za-z_][\w$#]*))?)"
-    r"\s*@\s*(?P<link>%s)" % _NAME)
+    r"\s*@\s*(?P<link>%s)" % _LINK)
 
 
 class Link(object):
@@ -89,7 +93,7 @@ def statement(sql):
         match = pattern.match(sql)
         if match is None:
             continue
-        name = match.group("name").strip('"').upper()
+        name = re.sub(r"\s+", "", match.group("name")).strip('"').upper()
         if action == "drop":
             return action, Link(name)
         # CREATE and ALTER carry the same clauses, and ALTER changes only the
@@ -121,7 +125,7 @@ def strip(sql):
         # let through a string whose opening quote sits outside the match.
         if not text.code[marker]:
             continue
-        link = match.group("link").strip('"').upper()
+        link = re.sub(r"\s+", "", match.group("link")).strip('"').upper()
         if link not in seen:
             seen.append(link)
         out.append(text.sql[at:marker])
