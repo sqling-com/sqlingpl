@@ -53,3 +53,43 @@ def test_overflow_is_still_caught_inside_brackets():
 
 def test_a_literal_that_looks_like_a_call_is_left_alone():
     assert rewrite_pad_for_duckdb("SELECT 'lpad(x, 1)' FROM dual") == "SELECT 'lpad(x, 1)' FROM dual"
+
+
+TREE = ("SELECT LPAD(' ', 4 - LEVEL) || RPAD('*', 2 * LEVEL - 1, '*') FROM dual "
+        "CONNECT BY LEVEL <= 3")
+
+
+@pytest.mark.parametrize("engine", ["sqlite", "duckdb"])
+def test_a_christmas_tree(engine):
+    """LEVEL is a NUMBER, so 4 - LEVEL is too: the width every engine's own LPAD refused
+    or rounded somewhere (Postgres: "function lpad(unknown, numeric) does not exist")."""
+    i = Interpreter(db_engine=engine, capture_output=True)
+    assert [r[0] for r in i.query(TREE)[1]] == ["   *", "  ***", " *****"]
+
+
+def _pg_url():
+    import os
+    try:
+        import psycopg
+    except ImportError:
+        return None
+    for url in (os.environ.get("SQLINGPL_PG_URL"), "postgresql:///sqlingpl_test"):
+        if url:
+            try:
+                psycopg.connect(url, connect_timeout=2).close()
+                return url
+            except Exception:
+                pass
+    return None
+
+
+PG = _pg_url()
+
+
+@pytest.mark.skipif(PG is None, reason="No PostgreSQL reachable")
+def test_a_christmas_tree_on_postgres():
+    i = Interpreter(database=PG, db_engine="postgres", capture_output=True)
+    assert [r[0] for r in i.query(TREE)[1]] == ["   *", "  ***", " *****"]
+    assert i.query("SELECT LPAD('ab', 2.7, '*'), LPAD(123, 6, '0'), RPAD(12.5, 6, '0') FROM dual")[1] \
+        == [("ab", "000123", "12.500")]
+    assert i.query("SELECT NVL(LPAD('ab', 0.5, '*'), 'NULL') FROM dual")[1] == [("NULL",)]

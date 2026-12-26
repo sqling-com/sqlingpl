@@ -1889,6 +1889,22 @@ class PostgresAdapter(EngineAdapter):
          " RETURN rpad(bar, greatest(char_length(bar), floor(w)::integer)); "
          "END",
          "IMMUTABLE", "plpgsql"),
+        # LPAD / RPAD with Oracle's width: any number, truncated -- 10 - LEVEL is
+        # numeric here, and Postgres's own take an integer ("function lpad(unknown,
+        # numeric) does not exist").  A number as the string too: LPAD(id, 6, '0').
+        # An integer width still goes to pg_catalog's.  0 or less is NULL, as in Oracle.
+        ("lpad", "s text, n numeric", "text",
+         "SELECT NULLIF(pg_catalog.lpad(s, trunc(n)::integer), '')", "IMMUTABLE"),
+        ("lpad", "s text, n numeric, f text", "text",
+         "SELECT NULLIF(pg_catalog.lpad(s, trunc(n)::integer, f), '')", "IMMUTABLE"),
+        ("lpad", "s numeric, n numeric, f text DEFAULT ' '", "text",
+         "SELECT NULLIF(pg_catalog.lpad(s::text, trunc(n)::integer, f), '')", "IMMUTABLE"),
+        ("rpad", "s text, n numeric", "text",
+         "SELECT NULLIF(pg_catalog.rpad(s, trunc(n)::integer), '')", "IMMUTABLE"),
+        ("rpad", "s text, n numeric, f text", "text",
+         "SELECT NULLIF(pg_catalog.rpad(s, trunc(n)::integer, f), '')", "IMMUTABLE"),
+        ("rpad", "s numeric, n numeric, f text DEFAULT ' '", "text",
+         "SELECT NULLIF(pg_catalog.rpad(s::text, trunc(n)::integer, f), '')", "IMMUTABLE"),
         ("bar_chart", "v numeric, mx numeric DEFAULT 100, mn numeric DEFAULT 0, w numeric DEFAULT 10", "text",
          "SELECT sqlingpl_bar_chart(v, mx, mn, w, NULL, false)", "IMMUTABLE"),
         ("bar_chart", "v numeric, mx numeric, mn numeric, w numeric, sym text", "text",

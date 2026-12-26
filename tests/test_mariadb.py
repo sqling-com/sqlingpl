@@ -1284,3 +1284,16 @@ def test_an_identity_with_options_is_made(database):
         assert [r[0] for r in interp.query("SELECT pk FROM t ORDER BY pk")[1]] == [100, 110]
     finally:
         interp.close()
+
+
+@live
+def test_lpad_width_is_truncated_and_spaces_survive(database):
+    """LPAD(' ', 10 - LEVEL): Oracle truncates a fractional width where MariaDB's own
+    LPAD rounds, and an all-space result is a value -- NULLIF(x, '') took nine spaces
+    for '' (MariaDB pads when it compares) and the Christmas tree lost its indent."""
+    interp, _stream = _session(database)
+    rows = interp.query("SELECT LPAD(' ', 4 - LEVEL) || RPAD('*', 2 * LEVEL - 1, '*') FROM dual "
+                        "CONNECT BY LEVEL <= 3")[1]
+    assert [r[0] for r in rows] == ["   *", "  ***", " *****"]
+    assert interp.query("SELECT LPAD('ab', 2.7, '*'), LPAD(123, 6, '0') FROM dual")[1] == [("ab", "000123")]
+    assert interp.query("SELECT NVL(LPAD('ab', 0, '*'), 'NULL') FROM dual")[1] == [("NULL",)]

@@ -244,6 +244,9 @@ _CALLS = {
                   3: ("bar_chart", ", 10, NULL, 0"), 4: ("bar_chart", ", NULL, 0"),
                   5: ("bar_chart", ", 1")},
     "last_day": {1: ("last_day", "")},
+    # Oracle truncates a fractional width; MariaDB's own rounds (LPAD('ab', 2.7) was '*ab')
+    "lpad": {2: ("lpad", ", ' '"), 3: ("lpad", "")},
+    "rpad": {2: ("rpad", ", ' '"), 3: ("rpad", "")},
     "utl_raw_cast_to_raw": {1: ("utl_raw_cast_to_raw", "")},
     "trunc_date": {1: ("trunc_date", ", 'DD'"), 2: ("trunc_date", "")},
     "round_date": {1: ("round_date", ", 'DD'"), 2: ("round_date", "")},
@@ -1691,6 +1694,13 @@ _FUNCTIONS = [
     # LAST_DAY and ADD_MONTHS keep the time of day, as Oracle's do; ADD_MONTHS
     # also takes a month's last day to the target month's last day (Feb 29 +
     # 1 month is Mar 31), which MariaDB's own does not.
+    # LPAD / RPAD: the width truncated, as Oracle's is; 0 or less is NULL.  Not
+    # NULLIF(x, ''): MariaDB pads when it compares, so nine spaces equal '' and the
+    # Christmas tree lost its indent
+    ("lpad", "s LONGTEXT, n DOUBLE, f LONGTEXT", "LONGTEXT", "DETERMINISTIC",
+     "RETURN IF(n < 1 OR CHAR_LENGTH(LPAD(s, TRUNCATE(n, 0), f)) = 0, NULL, LPAD(s, TRUNCATE(n, 0), f))"),
+    ("rpad", "s LONGTEXT, n DOUBLE, f LONGTEXT", "LONGTEXT", "DETERMINISTIC",
+     "RETURN IF(n < 1 OR CHAR_LENGTH(RPAD(s, TRUNCATE(n, 0), f)) = 0, NULL, RPAD(s, TRUNCATE(n, 0), f))"),
     ("last_day", "d DATETIME(6)", "DATETIME", "DETERMINISTIC",
      "RETURN TIMESTAMP(LAST_DAY(d), TIME(d))"),
     ("add_months", "d DATETIME(6), n DECIMAL(20,6)", "DATETIME", "DETERMINISTIC",
