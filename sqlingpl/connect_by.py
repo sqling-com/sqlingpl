@@ -141,7 +141,8 @@ def _rewrite_generator(stmt, cb, start_with=None):
     from_end = where.start() if where is not None and where.start() < cb.start() else cb.start()
     from_src = stmt[from_match.end():from_end].strip()
     if not re.fullmatch(r"(?is)(SYS\.)?DUAL(\s+\w+)?", from_src):
-        raise _ConnectByShapeUnsupported("a row generator over more than DUAL")
+        return _rewrite_generator_over(stmt, select_head, from_match, from_src, where, cb, edge,
+                                       edge_end, start_with)
     user_where = stmt[where.end():cb.start()].strip() if where is not None and where.start() < cb.start() else None
     tail = stmt[edge_end:]                       # GROUP BY / HAVING / ORDER BY ...
     level = "__cb_gen.lvl"
@@ -154,6 +155,47 @@ def _rewrite_generator(stmt, cb, start_with=None):
            "SELECT __cb_gen.lvl + 1 FROM __cb_gen WHERE (%s) AND __cb_gen.lvl < %d) "
            "SELECT lvl FROM __cb_gen) __cb_gen"
            % (select_list.strip(), anchor, step, _GENERATOR_LIMIT))
+    if user_where:
+        out += " WHERE " + _ROWNUM.sub(level, _LEVEL.sub(level, user_where))
+    if tail.strip():
+        out += " " + _ROWNUM.sub(level, _LEVEL.sub(level, tail.strip()))
+    return out
+
+
+_SOURCE = re.compile(r"(?is)\s*((?:\"[^\"]+\"|[\w$#]+)(?:\s*\.\s*(?:\"[^\"]+\"|[\w$#]+))?)"
+                     r"(?:\s+(?:AS\s+)?(?!(?:WHERE|CONNECT|START|ORDER|GROUP)\b)(\"[^\"]+\"|[\w$#]+))?\s*")
+
+
+def _rewrite_generator_over(stmt, select_head, from_match, from_src, where, cb, edge, edge_end,
+                            start_with=None):
+    """CONNECT BY with no PRIOR over a table, view or WITH query, not DUAL --
+    ``FROM params CONNECT BY LEVEL <= h - 1``.  Oracle connects every row to every row
+    at the next level while the condition holds for the new row, with LEVEL the new
+    level: from a one-row source that is 1 .. n, as over DUAL, and the condition can read
+    the row's columns.  The rows are numbered and the walk carries only (level, row
+    number), so the condition's columns are the source's alone; the rows are joined
+    back under the source's own name for the select list."""
+    m = _SOURCE.fullmatch(from_src)
+    if m is None:
+        raise _ConnectByShapeUnsupported("a row generator over more than one table")
+    name = m.group(1)
+    alias = m.group(2) or name.split(".")[-1].strip()
+    user_where = stmt[where.end():cb.start()].strip() if where is not None and where.start() < cb.start() else None
+    tail = stmt[edge_end:]
+    level = alias + ".__cb_lvl"                 # the outer row's level
+    step = _ROWNUM.sub("(__cb_gen.__cb_lvl + 1)", _LEVEL.sub("(__cb_gen.__cb_lvl + 1)", edge))
+    select_list = _ROWNUM.sub(level, _LEVEL.sub(level, stmt[select_head.end():from_match.start()]))
+    root = "" if start_with is None else " WHERE (%s)" % start_with
+    out = ("SELECT %s FROM (WITH RECURSIVE __cb_src AS (SELECT ROW_NUMBER() OVER (ORDER BY 1) AS __cb_rn, "
+           "%s.* FROM %s %s), "
+           "__cb_gen(__cb_lvl, __cb_rn) AS (SELECT 1, %s.__cb_rn FROM __cb_src %s%s UNION ALL "
+           "SELECT __cb_gen.__cb_lvl + 1, %s.__cb_rn FROM __cb_gen, __cb_src %s "
+           "WHERE (%s) AND __cb_gen.__cb_lvl < %d) "
+           "SELECT __cb_gen.__cb_lvl, %s.* FROM __cb_gen JOIN __cb_src %s ON %s.__cb_rn = __cb_gen.__cb_rn) %s"
+           % (select_list.strip(), alias, name, alias,
+              alias, alias, root,
+              alias, alias, step, _GENERATOR_LIMIT,
+              alias, alias, alias, alias))
     if user_where:
         out += " WHERE " + _ROWNUM.sub(level, _LEVEL.sub(level, user_where))
     if tail.strip():

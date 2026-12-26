@@ -1810,6 +1810,9 @@ _DUCKDB_MACROS = [
 # semantics that must see a NULL to act on it.
 _DUCKDB_UDFS = [
     ("sqlingpl_contains", "INTEGER", _sqlingpl_contains, True),
+    # Oracle's REGEXP_REPLACE with a position, occurrence or match parameter --
+    # DuckDB's own takes only an options string (rewrite_regexp_replace)
+    ("sqlingpl_regexp_replace", "VARCHAR", _regexp_replace, True),
     ("to_char",        "VARCHAR",   _to_char,        True),
     ("to_number",      "DOUBLE",    _to_number,      True),
     ("sqlingpl_valid_number", "INTEGER", _valid_number, True),

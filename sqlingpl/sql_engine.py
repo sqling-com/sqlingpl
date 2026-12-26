@@ -3316,6 +3316,86 @@ def rewrite_pad_for_duckdb(sql):
     return "".join(out)
 
 
+_REGEXP_REPLACE_CALL = re.compile(r"(?<![\w.$#])(REGEXP_REPLACE)\s*\(", re.IGNORECASE)
+
+
+def rewrite_regexp_replace(sql, backend):
+    """Oracle's REGEXP_REPLACE replaces every match unless an occurrence says which;
+    Postgres's and DuckDB's own replace the first.  REGEXP_REPLACE('a1b2', '[0-9]', '#')
+    was 'a#b2' on both, and a Christmas tree's ornaments stopped after one.
+
+    Postgres: onto its start / N form, N 0 being every match (PostgreSQL 16+).
+    DuckDB: the 'g' option for the plain forms; with a position or occurrence, the
+    Oracle-exact Python one SQLite uses.  A NULL replacement removes the matches, as
+    in Oracle -- Postgres's and DuckDB's return NULL.  Six arguments (a match
+    parameter) are left to each engine as before."""
+    if not _REGEXP_REPLACE_CALL.search(sql):
+        return sql
+    out, at = [], 0
+    while at < len(sql):
+        found = _REGEXP_REPLACE_CALL.search(sql, at)
+        if found is None:
+            out.append(sql[at:])
+            break
+        literal_end = _string_literal_covering(sql, found.start(), at)
+        if literal_end is not None:
+            out.append(sql[at:literal_end])
+            at = literal_end
+            continue
+        if found.group(1).islower() and sql[max(0, found.start() - 9):found.start()].upper().endswith("SQLINGPL_"):
+            out.append(sql[at:found.end()])
+            at = found.end()
+            continue
+        inner, close = _balanced(sql, found.end() - 1)
+        if inner is None:
+            out.append(sql[at:found.end()])
+            at = found.end()
+            continue
+        args = [rewrite_regexp_replace(a, backend).strip() for a in _split_arguments(inner)]
+        if found.group(1) == "regexp_replace" and (
+                len(args) == 3 and backend == "mariadb" and args[2].startswith("COALESCE(")
+                or len(args) == 4 and args[3] == "'g'" and args[2].startswith("COALESCE(")
+                or len(args) == 5 and args[3].startswith("CAST(") and args[4].startswith("CAST(")):
+            out.append(sql[at:close])            # this rewrite's own output: prepare() and execute() both run it
+            at = close
+            continue
+        out.append(sql[at:found.start()])
+        if backend == "duckdb" and len(args) == 6:
+            # a match parameter: DuckDB's options are not Oracle's ('n', 'x')
+            repl = "COALESCE(%s, '')" % (args[2] if args[2].upper() != "NULL" else "''")
+            out.append("sqlingpl_regexp_replace(%s)" % ", ".join([args[0], args[1], repl] + args[3:]))
+        elif len(args) in (2, 3, 4, 5):
+            src, pat = args[0], args[1]
+            # always COALESCE(...): the form this rewrite knows as its own on a second pass
+            repl = "COALESCE(%s, '')" % (args[2] if len(args) > 2 and args[2].upper() != "NULL" else "''")
+            if backend == "mariadb":
+                # MariaDB's takes exactly three and replaces every match; a start position
+                # is the part before it kept as is.  A given occurrence it cannot do.
+                position = args[3] if len(args) > 3 else "1"
+                occurrence = args[4] if len(args) > 4 else "0"
+                if occurrence.strip() != "0":
+                    out.append("%s(%s)" % (found.group(1), ", ".join(args)))
+                elif position.strip() == "1":
+                    out.append("regexp_replace(%s, %s, %s)" % (src, pat, repl))
+                else:
+                    out.append("CONCAT(SUBSTR(%s, 1, %s - 1), regexp_replace(SUBSTR(%s, %s), %s, %s))"
+                               % (src, position, src, position, pat, repl))
+            elif backend == "duckdb":
+                if len(args) <= 3:
+                    out.append("regexp_replace(%s, %s, %s, 'g')" % (src, pat, repl))
+                else:
+                    out.append("sqlingpl_regexp_replace(%s)" % ", ".join([src, pat, repl] + args[3:]))
+            else:
+                position = args[3] if len(args) > 3 else "1"
+                occurrence = args[4] if len(args) > 4 else "0"
+                out.append("regexp_replace(%s, %s, %s, CAST(%s AS INTEGER), CAST(%s AS INTEGER))"
+                           % (src, pat, repl, position, occurrence))
+        else:
+            out.append("%s(%s)" % (found.group(1), ", ".join(args)))
+        at = close
+    return "".join(out)
+
+
 _NON_EMPTY_LITERAL = re.compile(r"\s*(?:'(?:[^']|'')+'|-?\d+(?:\.\d+)?)\s*\Z")
 
 
@@ -5951,6 +6031,8 @@ class SqlEngine:
             # here too, not only in execute(): a cursor FOR loop's query never reaches
             # execute(), and LPAD(' ', 6 - LEVEL) in one failed on lpad(VARCHAR, HUGEINT)
             rewritten = rewrite_pad_for_duckdb(rewritten)
+        if self.adapter.name in ("duckdb", "postgres", "pglite", "mariadb"):
+            rewritten = rewrite_regexp_replace(rewritten, self.adapter.name)
         if self.adapter.name in ("sqlite", "postgres", "pglite") and "KEEP" in rewritten.upper():
             rewritten = rewrite_keep(rewritten, self.adapter.name)
         rewritten = rewrite_fetch_first(
@@ -10196,6 +10278,8 @@ class SqlEngine:
         sql = rewrite_replace_two_arg(sql)
         if self.adapter.name == "duckdb":
             sql = rewrite_pad_for_duckdb(sql)
+        if self.adapter.name in ("duckdb", "postgres", "pglite", "mariadb"):
+            sql = rewrite_regexp_replace(sql, self.adapter.name)
         # Oracle accepts almost any identifier as a table alias without
         # quotes; SQLite reserves some of the same words.  ``FROM
         # some_table inner WHERE ...`` reads as ``FROM some_table

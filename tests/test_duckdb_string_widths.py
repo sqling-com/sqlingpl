@@ -118,3 +118,63 @@ def test_a_tree_drawn_in_a_cursor_for_loop_on_duckdb():
     i.run_source("SET SERVEROUTPUT ON\nBEGIN\n  FOR r IN (SELECT LPAD(' ', 4 - LEVEL) || RPAD('*', 2 * LEVEL - 1, '*') t "
                  "FROM dual CONNECT BY LEVEL < 4) LOOP\n    DBMS_OUTPUT.PUT_LINE(r.t);\n  END LOOP;\nEND;\n/\n")
     assert i.take_output() == ["   *", "  ***", " *****"]
+
+
+XMAS = """WITH params AS (
+    SELECT 10 AS h FROM DUAL
+)
+SELECT LPAD('*', h, ' ') AS christmas_tree FROM params
+UNION ALL
+SELECT
+    LPAD(' ', h - LEVEL, ' ') ||
+    REGEXP_REPLACE(
+        RPAD('^', 2 * LEVEL - 1, '^'),
+        '(\\^{3})',
+        CASE MOD(LEVEL, 2) WHEN 0 THEN '^o^' ELSE '^+^' END
+    )
+FROM params
+CONNECT BY LEVEL <= h - 1
+UNION ALL
+SELECT LPAD('|||', h + 1, ' ') FROM params CONNECT BY LEVEL <= 2"""
+
+# what Oracle 26ai draws for it (2026-12-26)
+XMAS_ORACLE = ["         *", "         ^", "        ^o^", "       ^+^^^", "      ^o^^o^^",
+               "     ^+^^+^^+^", "    ^o^^o^^o^^^", "   ^+^^+^^+^^+^^", "  ^o^^o^^o^^o^^o^",
+               " ^+^^+^^+^^+^^+^^^", "        |||", "        |||"]
+
+
+def _tree_engines():
+    yield pytest.param({"db_engine": "sqlite"}, id="sqlite")
+    yield pytest.param({"db_engine": "duckdb"}, id="duckdb")
+    yield pytest.param({"database": PG, "db_engine": "postgres"}, id="postgres",
+                       marks=pytest.mark.skipif(PG is None, reason="No PostgreSQL reachable"))
+
+
+@pytest.mark.parametrize("opts", list(_tree_engines()))
+def test_the_christmas_tree_over_a_with_query(opts):
+    """CONNECT BY over a WITH query, not DUAL, was left as written ("syntax error at
+    or near BY"), and REGEXP_REPLACE replaced only the first ^^^ on Postgres and DuckDB."""
+    i = Interpreter(capture_output=True, **opts)
+    assert [r[0].rstrip() for r in i.query(XMAS)[1]] == [line.rstrip() for line in XMAS_ORACLE]
+
+
+@pytest.mark.parametrize("opts", list(_tree_engines()))
+@pytest.mark.parametrize("call, expected", [
+    ("REGEXP_REPLACE('a1b2c3', '[0-9]', '#')", "a#b#c#"),        # every match, as Oracle
+    ("REGEXP_REPLACE('a1b2c3', '[0-9]', '#', 1, 2)", "a1b#c3"),
+    ("REGEXP_REPLACE('a1b2c3', '[0-9]', '#', 4)", "a1b#c#"),
+    ("REGEXP_REPLACE('a1b2c3', '[0-9]')", "abc"),
+    ("REGEXP_REPLACE('a1b2c3', '[0-9]', NULL)", "abc"),
+    ("REGEXP_REPLACE('Aa', 'a', 'x', 1, 0, 'i')", "xx"),
+])
+def test_regexp_replace_forms(opts, call, expected):
+    i = Interpreter(capture_output=True, **opts)
+    assert i.query("SELECT %s FROM dual" % call)[1] == [(expected,)]
+
+
+@pytest.mark.parametrize("engine", ["sqlite", "duckdb"])
+def test_connect_by_level_over_a_table_connects_every_row_to_every_row(engine):
+    i = Interpreter(db_engine=engine, capture_output=True)
+    i.run_source("CREATE TABLE two (n NUMBER);\nINSERT INTO two VALUES (1);\nINSERT INTO two VALUES (2);\n")
+    assert i.query("SELECT COUNT(*) FROM two CONNECT BY LEVEL <= 2")[1] == [(6,)]       # 2 + 2*2
+    assert i.query("SELECT MAX(LEVEL) FROM two t CONNECT BY LEVEL <= 3 AND t.n = 1")[1] == [(3,)]
