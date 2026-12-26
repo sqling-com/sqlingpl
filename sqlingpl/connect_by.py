@@ -55,8 +55,10 @@ from .errors import PlsqlError
 # Detection
 # ---------------------------------------------------------------------------
 
-_CONNECT_BY = re.compile(r"(?i)\bCONNECT\s+BY\b")
-_START_WITH = re.compile(r"(?i)\bSTART\s+WITH\b")
+# a comment may sit between the two words: CONNECT /* tree */ BY
+_GAP = r"(?:\s|/\*.*?\*/|--[^\n]*\n)+"
+_CONNECT_BY = re.compile(r"(?is)\bCONNECT%sBY\b" % _GAP)
+_START_WITH = re.compile(r"(?is)\bSTART%sWITH\b" % _GAP)
 _ORDER_SIBLINGS = re.compile(r"(?i)\bORDER\s+SIBLINGS\s+BY\b")
 _SELECT_HEAD = re.compile(r"(?i)^\s*SELECT\b")
 _SELECT_WORD = re.compile(r"(?i)\bSELECT\b")
@@ -115,7 +117,7 @@ _ROWNUM = re.compile(r"(?i)(?<![\w$#.])ROWNUM\b")
 _GENERATOR_LIMIT = 1000000
 
 
-def _rewrite_generator(stmt, cb):
+def _rewrite_generator(stmt, cb, start_with=None):
     """``SELECT level FROM dual CONNECT BY level <= n`` -- Oracle's row generator.
 
     No START WITH and no PRIOR: every source row is a root at level 1, and a further
@@ -145,10 +147,13 @@ def _rewrite_generator(stmt, cb):
     level = "__cb_gen.lvl"
     step = _ROWNUM.sub("(__cb_gen.lvl + 1)", _LEVEL.sub("(__cb_gen.lvl + 1)", edge))
     select_list = _ROWNUM.sub(level, _LEVEL.sub(level, stmt[select_head.end():from_match.start()]))
-    out = ("SELECT %s FROM (WITH RECURSIVE __cb_gen(lvl) AS (SELECT 1 UNION ALL "
+    # START WITH without PRIOR: the one root row has to pass it, or there are no rows
+    anchor = "SELECT 1" if start_with is None else \
+        "SELECT 1 FROM (SELECT 1 AS one) __cb_root WHERE (%s)" % start_with
+    out = ("SELECT %s FROM (WITH RECURSIVE __cb_gen(lvl) AS (%s UNION ALL "
            "SELECT __cb_gen.lvl + 1 FROM __cb_gen WHERE (%s) AND __cb_gen.lvl < %d) "
            "SELECT lvl FROM __cb_gen) __cb_gen"
-           % (select_list.strip(), step, _GENERATOR_LIMIT))
+           % (select_list.strip(), anchor, step, _GENERATOR_LIMIT))
     if user_where:
         out += " WHERE " + _ROWNUM.sub(level, _LEVEL.sub(level, user_where))
     if tail.strip():
@@ -187,6 +192,19 @@ def _rewrite_single_select(stmt):
     cb = _find_top_level(stmt, _CONNECT_BY)
     if sw is None and cb is not None:
         return _rewrite_generator(stmt, cb)
+    if sw is not None and cb is not None:
+        # START WITH with no PRIOR -- CONNECT BY LEVEL < 4 START WITH 1 = 1, in either
+        # order -- is still the row generator: take START WITH out and filter the root
+        stops = (_CONNECT_BY, _ORDER_SIBLINGS, _ORDER_BY, _GROUP_BY, _HAVING)
+        edge = stmt[cb.end():_clause_end(stmt, cb.end(), stops=stops + (_START_WITH,))]
+        if not _PRIOR.search(edge):
+            sw_end = _clause_end(stmt, sw.end(), stops=stops)
+            condition = stmt[sw.end():sw_end].strip()
+            if _LEVEL.search(condition) or _ROWNUM.search(condition):
+                raise _ConnectByShapeUnsupported("LEVEL in START WITH")
+            stmt = stmt[:sw.start()] + " " + stmt[sw_end:]
+            cb = _find_top_level(stmt, _CONNECT_BY)
+            return _rewrite_generator(stmt, cb, start_with=condition)
     if sw is None or cb is None:
         raise _ConnectByShapeUnsupported("missing START WITH or CONNECT BY")
     sibling = _find_top_level(stmt, _ORDER_SIBLINGS)

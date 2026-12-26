@@ -3292,6 +3292,10 @@ def rewrite_pad_for_duckdb(sql):
             out.append(sql[at:literal_end])
             at = literal_end
             continue
+        if sql[max(0, found.start() - 7):found.start()] == "NULLIF(" and found.group(1).islower():
+            out.append(sql[at:found.end()])          # rewritten already: prepare() and execute() both run this
+            at = found.end()
+            continue
         inner, close = _balanced(sql, found.end() - 1)
         if inner is None:
             out.append(sql[at:found.end()])
@@ -5943,6 +5947,10 @@ class SqlEngine:
                     rewrite_sequence_references(self._modern_functions("".join(out))),
                     backend=self.adapter.name)), sqlite=self.adapter.name == "sqlite")))),
             backend=self.adapter.name)
+        if self.adapter.name == "duckdb":
+            # here too, not only in execute(): a cursor FOR loop's query never reaches
+            # execute(), and LPAD(' ', 6 - LEVEL) in one failed on lpad(VARCHAR, HUGEINT)
+            rewritten = rewrite_pad_for_duckdb(rewritten)
         if self.adapter.name in ("sqlite", "postgres", "pglite") and "KEEP" in rewritten.upper():
             rewritten = rewrite_keep(rewritten, self.adapter.name)
         rewritten = rewrite_fetch_first(

@@ -93,3 +93,28 @@ def test_a_christmas_tree_on_postgres():
     assert i.query("SELECT LPAD('ab', 2.7, '*'), LPAD(123, 6, '0'), RPAD(12.5, 6, '0') FROM dual")[1] \
         == [("ab", "000123", "12.500")]
     assert i.query("SELECT NVL(LPAD('ab', 0.5, '*'), 'NULL') FROM dual")[1] == [("NULL",)]
+
+
+@pytest.mark.parametrize("engine", ["sqlite", "duckdb"])
+@pytest.mark.parametrize("sql, rows", [
+    # a comment between the two words: "syntax error at or near BY"
+    ("SELECT LPAD('*', LEVEL, '*') FROM dual CONNECT /* tree */ BY LEVEL < 4", 3),
+    ("SELECT LPAD('*', LEVEL, '*') FROM dual CONNECT -- c\n BY LEVEL < 4", 3),
+    # START WITH with no PRIOR, either order: still the row generator (Oracle 26ai: 3, 3, 0, 2)
+    ("SELECT LPAD('*', LEVEL, '*') FROM dual CONNECT BY LEVEL < 4 START WITH 1 = 1", 3),
+    ("SELECT LPAD('*', LEVEL, '*') FROM dual START WITH 1 = 1 CONNECT BY LEVEL < 4", 3),
+    ("SELECT LPAD('*', LEVEL, '*') FROM dual CONNECT BY LEVEL < 4 START WITH 1 = 0", 0),
+    ("SELECT LEVEL FROM dual WHERE LEVEL > 1 START WITH 1 = 1 CONNECT BY LEVEL < 4", 2),
+])
+def test_connect_by_written_other_ways(engine, sql, rows):
+    i = Interpreter(db_engine=engine, capture_output=True)
+    assert len(i.query(sql)[1]) == rows
+
+
+def test_a_tree_drawn_in_a_cursor_for_loop_on_duckdb():
+    """A cursor FOR loop's query goes through prepare(), not execute(): LPAD's width
+    was never rewritten there and DuckDB refused lpad(VARCHAR, HUGEINT)."""
+    i = Interpreter(db_engine="duckdb", capture_output=True)
+    i.run_source("SET SERVEROUTPUT ON\nBEGIN\n  FOR r IN (SELECT LPAD(' ', 4 - LEVEL) || RPAD('*', 2 * LEVEL - 1, '*') t "
+                 "FROM dual CONNECT BY LEVEL < 4) LOOP\n    DBMS_OUTPUT.PUT_LINE(r.t);\n  END LOOP;\nEND;\n/\n")
+    assert i.take_output() == ["   *", "  ***", " *****"]
